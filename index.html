@@ -1,0 +1,240 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="author" content="TaiOne">
+  <meta name="theme-color" content="#f4f1ea">
+  <meta name="description" content="Auto Echo — a minimalist hands-free voice repeater with automatic silence detection and instant playback for language shadowing and reciting. Pure in-memory, offline-ready, zero uploads.">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Auto Echo">
+  <meta property="og:description" content="Hands-free cassette-style voice repeater with silence detection and instant echo playback. Zero uploads, offline-ready.">
+  <title>Auto Echo</title>
+  <!-- web:head -->
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="icon" href="./icons/app-192.png">
+  <link rel="apple-touch-icon" href="./icons/app-180.png">
+  <link rel="stylesheet" href="./style.css">
+  <script defer src="./version.js"></script>
+  <script defer src="./locales.js"></script>
+  <script defer src="./app.js"></script>
+  <script defer src="./site.js"></script>
+  <script defer src="./download.js"></script>
+  <script defer src="./versions.js"></script>
+  <!-- /web:head -->
+</head>
+<body>
+  <main>
+    <header>
+      <div class="title-group">
+        <strong id="appTitle">Auto Echo</strong>
+        <small id="version" dir="ltr"></small>
+      </div>
+      <div class="header-actions">
+        <select id="language" aria-label="Language"></select>
+        <button id="help" type="button" aria-label="Help" aria-haspopup="dialog">?</button>
+      </div>
+    </header>
+
+    <div id="errorBanner" class="error-banner" role="alert" hidden>
+      <span id="errorText" data-text="fatalError">Something went wrong.</span>
+      <div class="error-actions">
+        <button id="errorReset" type="button" data-text="resetSettings">Reset settings</button>
+        <button id="errorReload" type="button" data-text="reloadPage">Reload</button>
+      </div>
+    </div>
+
+    <section class="deck" aria-label="Tape deck">
+      <div class="deck-top">
+        <div class="deck-counters" dir="ltr">
+          <span class="counter-chip" id="clipCount">#00</span>
+          <span class="counter-chip timer" id="timer">00.0s</span>
+        </div>
+        <span class="guard-badge" id="guardBadge" data-state="idle">
+          <span class="guard-dot" aria-hidden="true"></span>
+          <span id="guardText" data-text="guardOff">MIC OFF</span>
+        </span>
+        <button id="clearClip" class="icon-btn" type="button" aria-label="Clear clip" disabled>
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M4 7h16"/>
+            <path d="M9 7V5h6v2"/>
+            <path d="M7 7l1 12h8l1-12"/>
+          </svg>
+        </button>
+      </div>
+
+      <div class="tape-window" id="tapeWindow" data-state="idle">
+        <div class="window-reels" aria-hidden="true">
+          <svg class="reel" id="reelLeft" viewBox="0 0 48 48">
+            <circle cx="24" cy="24" r="19" fill="none" stroke="currentColor" stroke-width="2" opacity="0.45"/>
+            <circle cx="24" cy="24" r="10.5" fill="none" stroke="currentColor" stroke-width="2"/>
+            <line x1="24" y1="7" x2="24" y2="13.5" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>
+            <line x1="9.3" y1="32.5" x2="14.9" y2="29.3" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>
+            <line x1="38.7" y1="32.5" x2="33.1" y2="29.3" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>
+          </svg>
+          <div class="window-label" dir="ltr">
+            <span class="tape-tag">AE-01</span>
+            <span class="tape-spec" id="mimeLabel">MEM</span>
+          </div>
+          <svg class="reel" id="reelRight" viewBox="0 0 48 48">
+            <circle cx="24" cy="24" r="19" fill="none" stroke="currentColor" stroke-width="2" opacity="0.45"/>
+            <circle cx="24" cy="24" r="10.5" fill="none" stroke="currentColor" stroke-width="2"/>
+            <line x1="24" y1="7" x2="24" y2="13.5" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>
+            <line x1="9.3" y1="32.5" x2="14.9" y2="29.3" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>
+            <line x1="38.7" y1="32.5" x2="33.1" y2="29.3" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>
+          </svg>
+        </div>
+        <div class="canvas-wrap">
+          <canvas id="waveCanvas" width="600" height="160" aria-hidden="true"></canvas>
+          <span class="canvas-db" id="dbReadout" dir="ltr">−∞ dB</span>
+        </div>
+        <div class="progress-track" aria-hidden="true">
+          <div class="progress-fill" id="progressFill"></div>
+        </div>
+      </div>
+
+      <div class="status-row">
+        <div class="status-main">
+          <span class="status-dot" id="statusDot" data-state="idle" aria-hidden="true"></span>
+          <strong id="statusLabel" role="status" aria-live="polite" data-text="stateIdle">Ready</strong>
+        </div>
+        <span class="status-hint" id="statusHint" data-text="hintIdle">Tap Start, then speak naturally.</span>
+      </div>
+
+      <div class="threshold-box">
+        <div class="threshold-head">
+          <label for="threshold" data-text="thresholdLabel">Trigger threshold</label>
+          <output id="thresholdVal" for="threshold" dir="ltr">−36 dB</output>
+        </div>
+        <input id="threshold" type="range" min="-54" max="-16" step="1" value="-36">
+      </div>
+
+      <button id="openSettings" class="params-strip" type="button">
+        <span id="deckParams" dir="ltr">1.0s · 1.0× · 400ms</span>
+        <span class="params-link" data-text="tuneLabel">Settings</span>
+      </button>
+    </section>
+
+    <section class="controls" aria-label="Playback controls">
+      <button id="toggleListen" class="btn-primary" type="button" data-state="idle">
+        <svg id="toggleIcon" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <rect x="9" y="3" width="6" height="11" rx="3"/>
+          <path d="M5 11a7 7 0 0 0 14 0"/>
+          <line x1="12" y1="18" x2="12" y2="21"/>
+          <line x1="8.5" y1="21" x2="15.5" y2="21"/>
+        </svg>
+        <span id="toggleText" data-text="startBtn">Start</span>
+      </button>
+      <button id="replay" class="btn-secondary" type="button" disabled>
+        <svg id="replayIcon" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <polygon points="8,5 19,12 8,19" fill="currentColor" stroke="none"/>
+        </svg>
+        <span id="replayText" data-text="replayBtn">Replay</span>
+      </button>
+    </section>
+
+    <audio id="echoPlayer" playsinline preload="auto"></audio>
+  </main>
+
+  <div id="toast" class="toast" role="status" aria-live="polite" aria-atomic="true"></div>
+
+  <dialog id="helpDialog" aria-labelledby="guide">
+    <form method="dialog">
+      <h2 id="guide" data-text="help">Help</h2>
+      <button id="close" aria-label="Close">×</button>
+    </form>
+
+    <button id="shareBtn" class="share-btn" type="button">
+      <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M12 16V4"/>
+        <polyline points="7,9 12,4 17,9"/>
+        <path d="M5 14v5h14v-5"/>
+      </svg>
+      <span data-text="shareApp">Share this tool</span>
+    </button>
+
+    <section class="help-section" id="settingsSection">
+      <h3 data-text="settingsTitle">Deck settings</h3>
+      <div class="setting-row">
+        <div class="setting-head">
+          <label for="silenceSec" data-text="silenceLabel">Pause before echo</label>
+          <output id="silenceVal" for="silenceSec" dir="ltr">1.0s</output>
+        </div>
+        <input id="silenceSec" type="range" min="0.5" max="2.5" step="0.1" value="1.0">
+      </div>
+      <div class="setting-row">
+        <div class="setting-head">
+          <label for="playbackRate" data-text="speedLabel">Echo speed</label>
+          <output id="speedVal" for="playbackRate" dir="ltr">1.0×</output>
+        </div>
+        <select id="playbackRate">
+          <option value="0.75">0.75×</option>
+          <option value="0.9">0.9×</option>
+          <option value="1" selected>1.0×</option>
+          <option value="1.15">1.15×</option>
+          <option value="1.25">1.25×</option>
+          <option value="1.5">1.5×</option>
+        </select>
+      </div>
+      <div class="setting-row">
+        <div class="setting-head">
+          <label for="cooldownMs" data-text="cooldownLabel">Post-echo cooldown</label>
+          <output id="cooldownVal" for="cooldownMs" dir="ltr">400ms</output>
+        </div>
+        <input id="cooldownMs" type="range" min="250" max="800" step="50" value="400">
+      </div>
+      <div class="setting-row">
+        <div class="setting-head">
+          <label for="maxClipSec" data-text="maxClipLabel">Max phrase length</label>
+          <output id="maxClipVal" for="maxClipSec" dir="ltr">25s</output>
+        </div>
+        <input id="maxClipSec" type="range" min="15" max="45" step="5" value="25">
+      </div>
+      <label class="toggle-row" for="echoCancel">
+        <input id="echoCancel" type="checkbox" checked>
+        <span data-text="echoCancelLabel">Hardware echo cancellation</span>
+      </label>
+      <button id="resetSettings" class="btn-subtle" type="button" data-text="resetSettings">Reset settings</button>
+    </section>
+
+    <section class="help-section">
+      <h3 data-text="guideTitle">How it works</h3>
+      <p data-text="guideStep1"></p>
+      <p data-text="guideStep2"></p>
+      <p data-text="guideStep3"></p>
+      <p data-text="guideKeys"></p>
+    </section>
+
+    <!-- web:install -->
+    <button id="update" type="button" data-text="checkUpdate" hidden>Check for updates and install</button>
+    <p data-text="browserUpdates"></p>
+    <span id="updateStatus" role="status"></span>
+    <a id="offline" href="./offline.html" download="auto-echo.html">
+      <span data-text="download">Download offline HTML</span> <small dir="ltr">Ctrl+S · ⌘S</small>
+    </a>
+    <p data-text="downloadHelp"></p>
+    <details id="versions">
+      <summary data-text="pastTitle">Version history</summary>
+      <div class="current-version"><span data-text="pastCurrent">Current version</span> <bdi id="activeVersion" dir="ltr"></bdi></div>
+      <p data-text="pastHint"></p>
+      <p id="versionNotice" role="status" hidden></p>
+      <ul id="pastVersions"></ul>
+      <button id="allVersions" type="button" data-text="pastAll" hidden>Show all versions</button>
+    </details>
+    <h3>iPhone / iPad</h3>
+    <p data-text="installApple"></p>
+    <h3>Android</h3>
+    <p data-text="installAndroid"></p>
+    <!-- /web:install -->
+
+    <footer>
+      <p data-text="author"></p>
+      <div class="footer-links">
+        <a id="feedback" href="https://peterkuo.github.io/webApps/feedback/?app=auto-echo&amp;lang=en" target="_blank" rel="noopener noreferrer" data-text="feedback">Report issue / suggestion / wish</a>
+        <a href="./LICENSE" dir="ltr">© 2026 TaiOne · MIT License</a>
+        <a id="otherApps" href="https://peterkuo.github.io/webApps/" target="_blank" rel="noopener noreferrer" data-text="otherApps">More apps by TaiOne ↗</a>
+      </div>
+    </footer>
+  </dialog>
+</body>
+</html>

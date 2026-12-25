@@ -1,0 +1,3887 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="author" content="TaiOne">
+  <meta name="theme-color" content="#f4f1ea">
+  <meta name="description" content="Auto Echo — a minimalist hands-free voice repeater with automatic silence detection and instant playback for language shadowing and reciting. Pure in-memory, offline-ready, zero uploads.">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Auto Echo">
+  <meta property="og:description" content="Hands-free cassette-style voice repeater with silence detection and instant echo playback. Zero uploads, offline-ready.">
+  <title>Auto Echo</title>
+  <meta name="robots" content="noindex">
+  <style>
+:root {
+  --bg: #f4f1ea;
+  --surface: #fbf9f4;
+  --surface-sub: #ebe6dc;
+  --well: #1e2320;
+  --well-grid: #2f3732;
+  --well-ink: #e9e4d9;
+  --well-soft: #9aa39b;
+  --ink: #242724;
+  --ink-soft: #565b55;
+  --accent: #b84a32;       /* studio terracotta REC */
+  --accent-bright: #df694d;
+  --play: #2f6652;         /* calm sage echo PLAY */
+  --play-bright: #6db396;
+  --cool: #9f6f1d;         /* warm amber cooldown */
+  --cool-bright: #d9a043;
+  --line: #d7d0c3;
+  --radius: 14px;
+  --tap-min: 44px;
+  --top-gap: 40px;
+  font: 100%/1.45 system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  background: var(--bg);
+  color: var(--ink);
+  color-scheme: light;
+}
+
+@supports (height: 1svh) {
+  :root { --top-gap: clamp(20px, 4.5svh, 56px); }
+}
+
+@media (max-height: 500px) {
+  :root { --top-gap: 14px; }
+}
+
+* { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  min-height: 100%;
+  background: var(--bg);
+}
+
+body {
+  padding:
+    calc(env(safe-area-inset-top, 0px) + var(--top-gap))
+    max(16px, env(safe-area-inset-right))
+    max(18px, env(safe-area-inset-bottom))
+    max(16px, env(safe-area-inset-left));
+  min-height: 100vh;
+  min-height: 100dvh;
+  display: grid;
+  justify-items: center;
+  align-content: start;
+}
+
+main {
+  width: min(100%, 40rem);
+  min-width: 0;
+  display: grid;
+  grid-template-rows: auto auto 1fr auto;
+  gap: clamp(12px, 2.2vh, 22px);
+  min-height: calc(100dvh - env(safe-area-inset-top, 0px) - var(--top-gap) - max(18px, env(safe-area-inset-bottom)));
+}
+
+/* Header */
+header {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+
+.title-group {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.title-group strong {
+  font-size: 1.15rem;
+  font-weight: 650;
+  letter-spacing: -0.015em;
+  overflow-wrap: anywhere;
+}
+
+#version {
+  font-size: 0.78rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-soft);
+  white-space: nowrap;
+  user-select: text;
+}
+
+#version .byline {
+  color: var(--ink-soft);
+  opacity: 0.85;
+}
+
+.header-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 0 0 auto;
+  margin-inline-start: auto;
+}
+
+/* Base controls */
+button, select, #offline {
+  min-width: var(--tap-min);
+  min-height: var(--tap-min);
+  font: inherit;
+  border: 1px solid transparent;
+  border-radius: 12px;
+  background: var(--surface-sub);
+  color: inherit;
+  padding: 8px 12px;
+  cursor: pointer;
+  touch-action: manipulation;
+  text-decoration: none;
+  transition: background-color 140ms ease, opacity 140ms ease, transform 80ms ease;
+}
+
+button:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+}
+
+button:not(:disabled):active {
+  filter: brightness(0.92);
+}
+
+:focus-visible {
+  outline: 3px solid var(--play);
+  outline-offset: 2px;
+}
+
+#language {
+  min-width: max(7.4rem, 112px);
+  max-width: 10.5rem;
+  white-space: nowrap;
+  font-size: 0.92rem;
+  padding-inline: 10px 8px;
+  border-color: var(--line);
+  background: var(--surface);
+}
+
+#help {
+  width: var(--tap-min);
+  padding: 0;
+  font-weight: 650;
+  font-size: 1rem;
+  border-color: var(--line);
+  background: var(--surface);
+}
+
+/* Error escape banner */
+.error-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: #f9e6e2;
+  border: 1px solid #dca89c;
+  color: #5b1d12;
+  font-size: 0.9rem;
+}
+
+.error-banner[hidden] { display: none; }
+
+.error-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.error-actions button {
+  background: #fff8f6;
+  border-color: #d69c8f;
+  padding: 6px 12px;
+  font-size: 0.85rem;
+}
+
+/* Cassette deck card */
+.deck {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  padding: clamp(14px, 3vw, 22px);
+  display: flex;
+  flex-direction: column;
+  gap: clamp(12px, 2vh, 18px);
+  box-shadow: 0 2px 14px rgba(36, 39, 36, 0.045);
+  min-width: 0;
+  align-self: stretch;
+  justify-content: space-between;
+}
+
+.deck-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+
+.deck-counters {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 0 auto;
+}
+
+.counter-chip {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-variant-numeric: tabular-nums;
+  font-size: 0.88rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  padding: 4px 8px;
+  border-radius: 8px;
+  background: var(--surface-sub);
+  color: var(--ink);
+  min-width: 3.1em;
+  text-align: center;
+}
+
+.counter-chip.timer {
+  min-width: 4.9em;
+}
+
+.guard-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.045em;
+  text-transform: uppercase;
+  padding: 4px 9px;
+  border-radius: 999px;
+  background: var(--surface-sub);
+  color: var(--ink-soft);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+  min-height: 26px;
+}
+
+.guard-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #8a9089;
+  flex: 0 0 auto;
+}
+
+.guard-badge[data-state="armed"] {
+  background: #e5eee9;
+  color: #1f4f3c;
+}
+.guard-badge[data-state="armed"] .guard-dot { background: var(--play); }
+
+.guard-badge[data-state="recording"] {
+  background: #f8e4df;
+  color: #872b18;
+}
+.guard-badge[data-state="recording"] .guard-dot { background: var(--accent); }
+
+.guard-badge[data-state="playing"] {
+  background: #e0efe8;
+  color: #1b4d3a;
+}
+.guard-badge[data-state="playing"] .guard-dot { background: var(--play-bright); }
+
+.guard-badge[data-state="cooldown"] {
+  background: #f5ecdb;
+  color: #6b490f;
+}
+.guard-badge[data-state="cooldown"] .guard-dot { background: var(--cool); }
+
+.icon-btn {
+  width: var(--tap-min);
+  height: var(--tap-min);
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: transparent;
+  border-color: var(--line);
+  color: var(--ink-soft);
+  flex: 0 0 auto;
+}
+
+.icon-btn:not(:disabled):hover {
+  background: var(--surface-sub);
+  color: var(--ink);
+}
+
+/* Dark-olive recessed cassette tape window */
+.tape-window {
+  position: relative;
+  background: var(--well);
+  color: var(--well-ink);
+  border-radius: 14px;
+  padding: 12px 14px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  overflow: hidden;
+  border: 1px solid #161a17;
+  box-shadow: inset 0 2px 10px rgba(0, 0, 0, 0.35);
+}
+
+.window-reels {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-inline: 2px;
+}
+
+.reel {
+  width: 40px;
+  height: 40px;
+  color: var(--well-ink);
+  flex: 0 0 auto;
+  will-change: transform;
+}
+
+.tape-window[data-state="recording"] .reel,
+.tape-window[data-state="playing"] .reel {
+  animation: reelSpin 3.6s linear infinite;
+}
+
+.tape-window[data-state="recording"] .reel {
+  color: var(--accent-bright);
+  animation-duration: 2.8s;
+}
+
+.tape-window[data-state="playing"] .reel {
+  color: var(--play-bright);
+  animation-direction: reverse;
+}
+
+@keyframes reelSpin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+.window-label {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  line-height: 1.15;
+}
+
+.tape-tag {
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  color: var(--well-ink);
+  opacity: 0.85;
+}
+
+.tape-spec {
+  font-size: 0.65rem;
+  letter-spacing: 0.08em;
+  color: var(--well-soft);
+}
+
+.canvas-wrap {
+  position: relative;
+  width: 100%;
+  height: clamp(118px, 24vh, 180px);
+  border-radius: 8px;
+  background: #171b18;
+  border: 1px solid #2b322d;
+  overflow: hidden;
+}
+
+#waveCanvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.canvas-db {
+  position: absolute;
+  inset-block-start: 6px;
+  inset-inline-end: 8px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-variant-numeric: tabular-nums;
+  font-size: 0.72rem;
+  color: var(--well-soft);
+  background: rgba(23, 27, 24, 0.76);
+  padding: 2px 6px;
+  border-radius: 5px;
+  pointer-events: none;
+  min-width: 4.5em;
+  text-align: center;
+}
+
+.progress-track {
+  width: 100%;
+  height: 4px;
+  border-radius: 999px;
+  background: #2c332e;
+  overflow: hidden;
+}
+
+.progress-fill {
+  height: 100%;
+  width: 0%;
+  border-radius: 999px;
+  background: var(--well-soft);
+  transition: background-color 120ms ease;
+}
+
+.tape-window[data-state="recording"] .progress-fill { background: var(--accent-bright); }
+.tape-window[data-state="playing"] .progress-fill { background: var(--play-bright); }
+.tape-window[data-state="cooldown"] .progress-fill { background: var(--cool-bright); }
+
+/* Status line (reserved height to eliminate jump) */
+.status-row {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-height: 2.95rem;
+}
+
+.status-main {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.status-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #919790;
+  flex: 0 0 auto;
+}
+
+.status-dot[data-state="armed"] { background: var(--play); }
+.status-dot[data-state="recording"] { background: var(--accent); }
+.status-dot[data-state="playing"] { background: var(--play-bright); }
+.status-dot[data-state="cooldown"] { background: var(--cool); }
+.status-dot[data-state="error"] { background: #a82c1d; }
+
+#statusLabel {
+  font-size: 1rem;
+  font-weight: 650;
+  line-height: 1.3;
+}
+
+.status-hint {
+  font-size: 0.86rem;
+  color: var(--ink-soft);
+  line-height: 1.35;
+  min-height: 1.2em;
+  overflow-wrap: anywhere;
+}
+
+/* Threshold control (single 80/20 main slider) */
+.threshold-box {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.threshold-head, .setting-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 0.86rem;
+  color: var(--ink-soft);
+}
+
+.threshold-head output, .setting-head output {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-variant-numeric: tabular-nums;
+  font-weight: 650;
+  color: var(--ink);
+  min-width: 4.5em;
+  text-align: end;
+}
+
+input[type="range"] {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 36px;
+  background: transparent;
+  margin: 0;
+  cursor: pointer;
+  touch-action: pan-y;
+}
+
+input[type="range"]::-webkit-slider-runnable-track {
+  height: 6px;
+  border-radius: 999px;
+  background: var(--line);
+}
+
+input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--ink);
+  border: 3px solid var(--surface);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.28);
+  margin-top: -9px;
+}
+
+input[type="range"]::-moz-range-track {
+  height: 6px;
+  border-radius: 999px;
+  background: var(--line);
+}
+
+input[type="range"]::-moz-range-thumb {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--ink);
+  border: 3px solid var(--surface);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.28);
+}
+
+/* Passive readout strip linking into ? settings */
+.params-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 12px;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  font-size: 0.82rem;
+  color: var(--ink-soft);
+}
+
+.params-strip span:first-child {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+.params-link {
+  color: var(--ink);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+/* Primary thumb-zone buttons */
+.controls {
+  display: flex;
+  gap: 10px;
+  align-items: stretch;
+  width: 100%;
+}
+
+.btn-primary, .btn-secondary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  min-height: clamp(58px, 8.5vh, 72px);
+  border-radius: 16px;
+  font-size: 1.05rem;
+  font-weight: 650;
+  padding: 12px 18px;
+}
+
+.btn-primary {
+  flex: 2 1 0;
+  background: var(--ink);
+  color: #f9f7f2;
+}
+
+.btn-primary[data-state="armed"],
+.btn-primary[data-state="recording"],
+.btn-primary[data-state="playing"],
+.btn-primary[data-state="cooldown"] {
+  background: var(--accent);
+  color: #ffffff;
+}
+
+.btn-secondary {
+  flex: 1 1 0;
+  background: var(--surface);
+  color: var(--ink);
+  border-color: var(--line);
+  min-width: 6.5rem;
+}
+
+.btn-secondary[data-playing="true"] {
+  background: var(--play);
+  color: #ffffff;
+  border-color: var(--play);
+}
+
+audio {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* Non-shifting floating toast */
+.toast {
+  position: fixed;
+  inset-block-end: max(20px, env(safe-area-inset-bottom));
+  inset-inline-start: 50%;
+  transform: translateX(-50%);
+  background: #242724;
+  color: #f7f4ee;
+  padding: 9px 16px;
+  border-radius: 999px;
+  font-size: 0.88rem;
+  font-weight: 500;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.22);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 180ms ease;
+  z-index: 50;
+  max-width: calc(100vw - 32px);
+  text-align: center;
+}
+
+.toast[data-show="true"] {
+  opacity: 1;
+}
+
+/* Help dialog */
+dialog {
+  color: inherit;
+  width: min(94vw, 30rem);
+  max-height: 88dvh;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  background: var(--surface);
+  padding: 20px;
+  box-shadow: 0 18px 48px rgba(24, 27, 24, 0.24);
+}
+
+dialog::backdrop {
+  background: rgba(30, 35, 32, 0.46);
+}
+
+dialog form {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+#close {
+  width: var(--tap-min);
+  padding: 0;
+  font-size: 1.4rem;
+  background: var(--surface-sub);
+}
+
+h2 { margin: 0; font-size: 1.2rem; }
+h3 { margin: 1.15rem 0 0.4rem; font-size: 0.96rem; }
+p { margin: 0.35rem 0; line-height: 1.55; }
+
+.share-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  background: var(--ink);
+  color: #f9f7f2;
+  font-weight: 600;
+  margin-bottom: 0.9rem;
+}
+
+.help-section {
+  border-top: 1px solid var(--line);
+  padding-top: 0.85rem;
+  margin-top: 0.85rem;
+}
+
+.setting-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 0.75rem;
+}
+
+.setting-row select {
+  width: 100%;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  max-width: none;
+}
+
+.toggle-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: var(--tap-min);
+  cursor: pointer;
+  font-size: 0.92rem;
+  margin-bottom: 0.5rem;
+}
+
+.toggle-row input[type="checkbox"] {
+  width: 20px;
+  height: 20px;
+  accent-color: var(--play);
+  flex: 0 0 auto;
+}
+
+.btn-subtle {
+  background: transparent;
+  border: 1px solid var(--line);
+  color: var(--ink-soft);
+  font-size: 0.88rem;
+  padding: 8px 14px;
+}
+
+#offline {
+  display: block;
+  margin-top: 1rem;
+  text-align: center;
+  overflow-wrap: anywhere;
+  font-weight: 600;
+}
+
+#update[hidden] { display: none; }
+#update {
+  max-width: 100%;
+  margin-top: 0.75rem;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: var(--surface-sub);
+  overflow-wrap: anywhere;
+}
+#update:disabled { opacity: 0.6; }
+#updateStatus:not(:empty) { display: block; margin-block: 6px; font-size: 0.92rem; }
+
+footer {
+  border-top: 1px solid var(--line);
+  margin-top: 1.4rem;
+  padding-top: 1rem;
+  font-size: 0.9rem;
+}
+
+.footer-links {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.15rem;
+}
+
+.footer-links a {
+  min-height: var(--tap-min);
+  display: inline-flex;
+  align-items: center;
+  color: var(--play);
+}
+
+summary {
+  color: var(--play);
+  cursor: pointer;
+}
+
+pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* Version history */
+#versions {
+  margin-block: 1rem;
+  border-block: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+#versions summary {
+  display: list-item;
+  margin: 0;
+  padding-block: 12px;
+  min-height: 46px;
+  font-weight: 600;
+}
+#versions[open] { padding-bottom: 10px; }
+#versions p { margin: 6px 0 12px; font-size: 0.92rem; line-height: 1.5; }
+.current-version { font-weight: 600; }
+#pastVersions { list-style: none; padding: 0; margin: 0; }
+#pastVersions li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 0;
+  border-top: 1px solid var(--line);
+  flex-wrap: wrap;
+}
+#pastVersions div { flex: 1 0 6rem; font-weight: 600; font-variant-numeric: tabular-nums; }
+#pastVersions time { display: block; font-weight: 400; font-size: 0.85rem; color: var(--ink-soft); }
+#pastVersions a, #allVersions {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font: inherit;
+  color: inherit;
+  background: var(--surface-sub);
+  text-decoration: none;
+  padding: 8px 12px;
+  border-radius: 12px;
+  min-width: 48px;
+  min-height: 44px;
+  text-align: center;
+  touch-action: manipulation;
+}
+#pastVersions span { display: flex; flex-wrap: wrap; gap: 6px; flex: 2 0 max-content; max-width: 100%; }
+#pastVersions a { flex: 1 0 auto; min-width: 4rem; max-width: 100%; overflow-wrap: break-word; }
+#allVersions { width: 100%; margin-top: 4px; }
+#versions [hidden] { display: none; }
+#versions :focus-visible { outline: 2px solid currentColor; outline-offset: -2px; }
+#pastVersions a:active { opacity: 0.72; }
+
+/* Landscape compact phones (e.g. 844x390) */
+@media (max-height: 500px) and (min-width: 560px) {
+  main {
+    width: min(100%, 50rem);
+    gap: 10px;
+    min-height: auto;
+  }
+  .deck {
+    padding: 12px 16px;
+    gap: 10px;
+  }
+  .canvas-wrap {
+    height: 92px;
+  }
+  .btn-primary, .btn-secondary {
+    min-height: 48px;
+  }
+  .status-row {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    min-height: 1.6rem;
+    gap: 12px;
+  }
+}
+
+/* Reduced motion */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* RTL tweaks */
+html[dir="rtl"] .toast {
+  inset-inline-start: 50%;
+  transform: translateX(50%);
+}
+</style>
+</head>
+<body>
+  <main>
+    <header>
+      <div class="title-group">
+        <strong id="appTitle">Auto Echo</strong>
+        <small id="version" dir="ltr"></small>
+      </div>
+      <div class="header-actions">
+        <select id="language" aria-label="Language"></select>
+        <button id="help" type="button" aria-label="Help" aria-haspopup="dialog">?</button>
+      </div>
+    </header>
+
+    <div id="errorBanner" class="error-banner" role="alert" hidden>
+      <span id="errorText" data-text="fatalError">Something went wrong.</span>
+      <div class="error-actions">
+        <button id="errorReset" type="button" data-text="resetSettings">Reset settings</button>
+        <button id="errorReload" type="button" data-text="reloadPage">Reload</button>
+      </div>
+    </div>
+
+    <section class="deck" aria-label="Tape deck">
+      <div class="deck-top">
+        <div class="deck-counters" dir="ltr">
+          <span class="counter-chip" id="clipCount">#00</span>
+          <span class="counter-chip timer" id="timer">00.0s</span>
+        </div>
+        <span class="guard-badge" id="guardBadge" data-state="idle">
+          <span class="guard-dot" aria-hidden="true"></span>
+          <span id="guardText" data-text="guardOff">MIC OFF</span>
+        </span>
+        <button id="clearClip" class="icon-btn" type="button" aria-label="Clear clip" disabled>
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M4 7h16"/>
+            <path d="M9 7V5h6v2"/>
+            <path d="M7 7l1 12h8l1-12"/>
+          </svg>
+        </button>
+      </div>
+
+      <div class="tape-window" id="tapeWindow" data-state="idle">
+        <div class="window-reels" aria-hidden="true">
+          <svg class="reel" id="reelLeft" viewBox="0 0 48 48">
+            <circle cx="24" cy="24" r="19" fill="none" stroke="currentColor" stroke-width="2" opacity="0.45"/>
+            <circle cx="24" cy="24" r="10.5" fill="none" stroke="currentColor" stroke-width="2"/>
+            <line x1="24" y1="7" x2="24" y2="13.5" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>
+            <line x1="9.3" y1="32.5" x2="14.9" y2="29.3" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>
+            <line x1="38.7" y1="32.5" x2="33.1" y2="29.3" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>
+          </svg>
+          <div class="window-label" dir="ltr">
+            <span class="tape-tag">AE-01</span>
+            <span class="tape-spec" id="mimeLabel">MEM</span>
+          </div>
+          <svg class="reel" id="reelRight" viewBox="0 0 48 48">
+            <circle cx="24" cy="24" r="19" fill="none" stroke="currentColor" stroke-width="2" opacity="0.45"/>
+            <circle cx="24" cy="24" r="10.5" fill="none" stroke="currentColor" stroke-width="2"/>
+            <line x1="24" y1="7" x2="24" y2="13.5" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>
+            <line x1="9.3" y1="32.5" x2="14.9" y2="29.3" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>
+            <line x1="38.7" y1="32.5" x2="33.1" y2="29.3" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>
+          </svg>
+        </div>
+        <div class="canvas-wrap">
+          <canvas id="waveCanvas" width="600" height="160" aria-hidden="true"></canvas>
+          <span class="canvas-db" id="dbReadout" dir="ltr">−∞ dB</span>
+        </div>
+        <div class="progress-track" aria-hidden="true">
+          <div class="progress-fill" id="progressFill"></div>
+        </div>
+      </div>
+
+      <div class="status-row">
+        <div class="status-main">
+          <span class="status-dot" id="statusDot" data-state="idle" aria-hidden="true"></span>
+          <strong id="statusLabel" role="status" aria-live="polite" data-text="stateIdle">Ready</strong>
+        </div>
+        <span class="status-hint" id="statusHint" data-text="hintIdle">Tap Start, then speak naturally.</span>
+      </div>
+
+      <div class="threshold-box">
+        <div class="threshold-head">
+          <label for="threshold" data-text="thresholdLabel">Trigger threshold</label>
+          <output id="thresholdVal" for="threshold" dir="ltr">−36 dB</output>
+        </div>
+        <input id="threshold" type="range" min="-54" max="-16" step="1" value="-36">
+      </div>
+
+      <button id="openSettings" class="params-strip" type="button">
+        <span id="deckParams" dir="ltr">1.0s · 1.0× · 400ms</span>
+        <span class="params-link" data-text="tuneLabel">Settings</span>
+      </button>
+    </section>
+
+    <section class="controls" aria-label="Playback controls">
+      <button id="toggleListen" class="btn-primary" type="button" data-state="idle">
+        <svg id="toggleIcon" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <rect x="9" y="3" width="6" height="11" rx="3"/>
+          <path d="M5 11a7 7 0 0 0 14 0"/>
+          <line x1="12" y1="18" x2="12" y2="21"/>
+          <line x1="8.5" y1="21" x2="15.5" y2="21"/>
+        </svg>
+        <span id="toggleText" data-text="startBtn">Start</span>
+      </button>
+      <button id="replay" class="btn-secondary" type="button" disabled>
+        <svg id="replayIcon" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <polygon points="8,5 19,12 8,19" fill="currentColor" stroke="none"/>
+        </svg>
+        <span id="replayText" data-text="replayBtn">Replay</span>
+      </button>
+    </section>
+
+    <audio id="echoPlayer" playsinline preload="auto"></audio>
+  </main>
+
+  <div id="toast" class="toast" role="status" aria-live="polite" aria-atomic="true"></div>
+
+  <dialog id="helpDialog" aria-labelledby="guide">
+    <form method="dialog">
+      <h2 id="guide" data-text="help">Help</h2>
+      <button id="close" aria-label="Close">×</button>
+    </form>
+
+    <button id="shareBtn" class="share-btn" type="button">
+      <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M12 16V4"/>
+        <polyline points="7,9 12,4 17,9"/>
+        <path d="M5 14v5h14v-5"/>
+      </svg>
+      <span data-text="shareApp">Share this tool</span>
+    </button>
+
+    <section class="help-section" id="settingsSection">
+      <h3 data-text="settingsTitle">Deck settings</h3>
+      <div class="setting-row">
+        <div class="setting-head">
+          <label for="silenceSec" data-text="silenceLabel">Pause before echo</label>
+          <output id="silenceVal" for="silenceSec" dir="ltr">1.0s</output>
+        </div>
+        <input id="silenceSec" type="range" min="0.5" max="2.5" step="0.1" value="1.0">
+      </div>
+      <div class="setting-row">
+        <div class="setting-head">
+          <label for="playbackRate" data-text="speedLabel">Echo speed</label>
+          <output id="speedVal" for="playbackRate" dir="ltr">1.0×</output>
+        </div>
+        <select id="playbackRate">
+          <option value="0.75">0.75×</option>
+          <option value="0.9">0.9×</option>
+          <option value="1" selected>1.0×</option>
+          <option value="1.15">1.15×</option>
+          <option value="1.25">1.25×</option>
+          <option value="1.5">1.5×</option>
+        </select>
+      </div>
+      <div class="setting-row">
+        <div class="setting-head">
+          <label for="cooldownMs" data-text="cooldownLabel">Post-echo cooldown</label>
+          <output id="cooldownVal" for="cooldownMs" dir="ltr">400ms</output>
+        </div>
+        <input id="cooldownMs" type="range" min="250" max="800" step="50" value="400">
+      </div>
+      <div class="setting-row">
+        <div class="setting-head">
+          <label for="maxClipSec" data-text="maxClipLabel">Max phrase length</label>
+          <output id="maxClipVal" for="maxClipSec" dir="ltr">25s</output>
+        </div>
+        <input id="maxClipSec" type="range" min="15" max="45" step="5" value="25">
+      </div>
+      <label class="toggle-row" for="echoCancel">
+        <input id="echoCancel" type="checkbox" checked>
+        <span data-text="echoCancelLabel">Hardware echo cancellation</span>
+      </label>
+      <button id="resetSettings" class="btn-subtle" type="button" data-text="resetSettings">Reset settings</button>
+    </section>
+
+    <section class="help-section">
+      <h3 data-text="guideTitle">How it works</h3>
+      <p data-text="guideStep1"></p>
+      <p data-text="guideStep2"></p>
+      <p data-text="guideStep3"></p>
+      <p data-text="guideKeys"></p>
+    </section>
+
+    <p data-text="fixedVersion"></p>
+
+    <footer>
+      <p data-text="author"></p>
+      <div class="footer-links">
+        <a id="feedback" href="https://peterkuo.github.io/webApps/feedback/?app=auto-echo&amp;lang=en" target="_blank" rel="noopener noreferrer" data-text="feedback">Report issue / suggestion / wish</a>
+        <details dir="ltr" lang="en"><summary>© 2026 TaiOne · MIT License</summary><pre>MIT License
+
+Copyright (c) 2026 TaiOne
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.</pre></details>
+        <a id="otherApps" href="https://peterkuo.github.io/webApps/" target="_blank" rel="noopener noreferrer" data-text="otherApps">More apps by TaiOne ↗</a>
+      </div>
+    </footer>
+  </dialog>
+<script>
+const RELEASE = 'v001';
+</script>
+<script>
+'use strict';
+
+const messages = {
+  "en": {
+    "name": "English",
+    "appTitle": "Auto Echo",
+    "pageTitle": "Auto Echo — Hands-Free Voice Repeater",
+    "language": "Language",
+    "help": "Help",
+    "close": "Close",
+    "auto": "Automatic",
+    "clearClip": "Clear clip",
+    "startBtn": "Start",
+    "stopBtn": "Stop",
+    "replayBtn": "Replay",
+    "stopReplayBtn": "Stop",
+    "shareApp": "Share this tool",
+    "shareCopied": "Link copied",
+    "shareFailed": "Could not copy link",
+    "clipCleared": "Clip cleared from memory",
+    "thresholdLabel": "Trigger threshold",
+    "tuneLabel": "Settings",
+    "settingsTitle": "Deck settings",
+    "silenceLabel": "Pause before echo",
+    "speedLabel": "Echo speed",
+    "cooldownLabel": "Post-echo cooldown",
+    "maxClipLabel": "Max phrase length",
+    "echoCancelLabel": "Hardware echo cancellation",
+    "resetSettings": "Reset settings",
+    "settingsReset": "Settings reset",
+    "reloadPage": "Reload",
+    "fatalError": "Something unexpected happened.",
+    "guardOff": "MIC OFF",
+    "guardArmed": "VAD ON",
+    "guardRec": "RECORDING",
+    "guardEcho": "MIC MUTED · ECHO",
+    "guardCool": "COOLDOWN",
+    "stateIdle": "Ready",
+    "stateArmed": "Listening",
+    "stateRecording": "Recording…",
+    "stateHolding": "Pause {s}s…",
+    "statePlaying": "Echoing",
+    "stateCooldown": "Cooldown…",
+    "stateError": "Mic unavailable",
+    "hintIdle": "Tap Start, then speak naturally.",
+    "hintArmed": "Speak above the threshold line to record.",
+    "hintRecording": "Pause when finished for instant echo.",
+    "hintPlaying": "Mic detection paused to prevent feedback.",
+    "hintCooldown": "Short guard before listening resumes.",
+    "hintClipReady": "Tap Replay to hear again or Start for hands-free loop.",
+    "hintErrInsecure": "Microphone needs HTTPS or localhost.",
+    "hintErrDenied": "Microphone access was denied. Allow it in browser settings.",
+    "hintErrUnsupported": "This browser cannot record microphone audio.",
+    "hintErrPlayback": "Tap Replay once to allow audio playback.",
+    "hintErrShort": "Too short — ignored as background noise.",
+    "guideTitle": "How it works",
+    "guideStep1": "**Hands-free loop:** Tap **Start** and speak naturally. Recording begins automatically above the **threshold line** and plays back after a brief **pause (default 1.0s)**.",
+    "guideStep2": "**Anti-feedback guard:** During playback, mic detection is **strictly turned off**, followed by a **400ms cooldown** so speaker echo never retriggers recording. **Headphones** give the cleanest sound.",
+    "guideStep3": "**Privacy & limits:** Only **one clip** lives in memory and is overwritten by your next phrase—**zero saving, zero uploads**. On iPhone, silent mode or switching apps can pause playback.",
+    "guideKeys": "**Shortcuts:** Space starts or stops, R replays the last phrase, Esc closes this dialog, and **Ctrl+S / ⌘S** saves the offline HTML.",
+    "pastTitle": "Version history",
+    "pastCurrent": "Current version",
+    "pastHint": "Open a fixed version in a new tab with separate settings, or download its HTML file. Your current app stays unchanged.",
+    "openPast": "Open",
+    "savePast": "Download",
+    "pastAll": "Show all versions",
+    "pastLoading": "Loading…",
+    "pastEmpty": "No earlier versions available.",
+    "pastUnavailable": "Connect to the internet and reopen version history to retry.",
+    "installApple": "In Safari, tap Share → Add to Home Screen → Add.",
+    "installAndroid": "In Chrome, open the ⋮ menu and choose Install or Add to Home screen. Follow the prompts.",
+    "download": "Download offline HTML",
+    "browserUpdates": "Your browser checks for updates when you open this page.",
+    "updates": "To update this installed app, select “Check for updates and install”. The new version takes effect next time you open it.",
+    "downloadHelp": "Save the current version as an offline HTML file. This does not update the installed app. Download again for a newer version.",
+    "fixedVersion": "The HTML file never updates itself, even online. Download it again for a newer version.",
+    "author": "TaiOne sounds like Taiwan. If these little tools make your day a bit easier, I hope they’ll bring Taiwan a little closer to your heart.",
+    "feedback": "Report issue / suggestion / wish",
+    "otherApps": "More apps by TaiOne ↗",
+    "checkUpdate": "Check for updates and install",
+    "checking": "Checking…",
+    "latest": "Already up to date.",
+    "updated": "Update saved. It will apply next time you open the app.",
+    "updateFailed": "Update failed. Try again when online."
+  },
+  "zh-TW": {
+    "name": "繁體中文",
+    "appTitle": "自動跟讀復讀機",
+    "pageTitle": "自動跟讀復讀機 — 免按鍵語音復讀",
+    "language": "語言",
+    "help": "使用說明",
+    "close": "關閉",
+    "auto": "自動偵測",
+    "clearClip": "清除錄音",
+    "startBtn": "開始聆聽",
+    "stopBtn": "停止",
+    "replayBtn": "重播",
+    "stopReplayBtn": "停止",
+    "shareApp": "分享這個工具",
+    "shareCopied": "已複製連結",
+    "shareFailed": "無法複製連結",
+    "clipCleared": "已從記憶體清除錄音",
+    "thresholdLabel": "觸發靈敏度",
+    "tuneLabel": "進階設定",
+    "settingsTitle": "復讀機設定",
+    "silenceLabel": "停頓幾秒後播回",
+    "speedLabel": "播回語速",
+    "cooldownLabel": "播完冷卻期",
+    "maxClipLabel": "單句最長秒數",
+    "echoCancelLabel": "硬體回音消除",
+    "resetSettings": "重設設定",
+    "settingsReset": "已恢復預設設定",
+    "reloadPage": "重新載入",
+    "fatalError": "發生未預期的錯誤。",
+    "guardOff": "麥克風關閉",
+    "guardArmed": "偵測開啟",
+    "guardRec": "錄音中",
+    "guardEcho": "偵測鎖定・播音中",
+    "guardCool": "冷卻護欄",
+    "stateIdle": "待命中",
+    "stateArmed": "聆聽中",
+    "stateRecording": "錄音中…",
+    "stateHolding": "停頓 {s} 秒…",
+    "statePlaying": "播回中",
+    "stateCooldown": "冷卻中…",
+    "stateError": "無法使用麥克風",
+    "hintIdle": "按「開始聆聽」，直接開口說話即可。",
+    "hintArmed": "音量超過虛線即自動開始錄音。",
+    "hintRecording": "講完停頓一下，系統便會立刻播回。",
+    "hintPlaying": "播音期間強制關閉偵測，避免回授死循環。",
+    "hintCooldown": "短暫冷卻後自動重新開啟聆聽。",
+    "hintClipReady": "可點「重播」再聽一次，或再按開始繼續循環。",
+    "hintErrInsecure": "麥克風需要 HTTPS 或本機 localhost 才能開啟。",
+    "hintErrDenied": "麥克風權限被拒絕，請在瀏覽器設定中允許。",
+    "hintErrUnsupported": "目前瀏覽器不支援麥克風錄音。",
+    "hintErrPlayback": "請點一次「重播」以解鎖聲音播放。",
+    "hintErrShort": "聲音過短，已視為雜音略過。",
+    "guideTitle": "使用方式與護欄",
+    "guideStep1": "**免按鍵循環：**按下**開始聆聽**後直接開口，音量超過**門檻虛線**自動錄音；講完停頓約 **1 秒**即刻播回，再開口就自動覆蓋上一句。",
+    "guideStep2": "**防回授護欄：**播回期間會**強制關閉麥克風偵測**，播完再加上 **400ms 冷卻期**，避免喇叭聲音自我觸發。建議配戴**耳機**獲得最佳效果。",
+    "guideStep3": "**純記憶體隱私：**瀏覽器記憶體裡永遠只留**最後一句**，**不存檔、零上傳**。iPhone 若開啟靜音或切換 App，可能影響播放。",
+    "guideKeys": "**快捷鍵：**空白鍵開始／停止、R 重播上一句、Esc 關閉說明、**Ctrl+S / ⌘S** 下載離線 HTML。",
+    "pastTitle": "歷史版本",
+    "pastCurrent": "目前版本",
+    "pastHint": "開啟舊版會另開分頁，版本固定、設定分開保存，不影響目前版本。也可下載單檔 HTML。",
+    "openPast": "開啟",
+    "savePast": "下載",
+    "pastAll": "顯示全部版本",
+    "pastLoading": "載入中…",
+    "pastEmpty": "目前沒有可用的舊版。",
+    "pastUnavailable": "無法載入。請確認網路連線後重新展開歷史版本。",
+    "installApple": "在 Safari 點「分享」→「加入主畫面」→「加入」。",
+    "installAndroid": "在 Chrome 點「⋮」，選擇「安裝」或「加到主畫面」，再依畫面提示操作。",
+    "download": "下載離線版 HTML",
+    "browserUpdates": "連網開啟或重新載入時，瀏覽器會自動檢查並套用新版。",
+    "updates": "主畫面版只在你按「檢查更新並安裝」時更新，下次開啟時生效。",
+    "downloadHelp": "另存目前版本為離線 HTML。下載不會更新主畫面版。要用新版，請更新後再下載。",
+    "fixedVersion": "離線 HTML 即使連網也不會自動更新。想用新版時，請重新下載。",
+    "author": "TaiOne，諧音「臺灣」。希望你喜歡這些小工具，也因此多喜歡臺灣一點。",
+    "feedback": "回報問題／建議／敲碗",
+    "otherApps": "查看 TaiOne 的其他應用程式 ↗",
+    "checkUpdate": "檢查更新並安裝",
+    "checking": "檢查中…",
+    "latest": "已是最新版。",
+    "updated": "新版已下載，下次開啟時生效。",
+    "updateFailed": "更新失敗，請確認連線後再試。"
+  },
+  "zh-CN": {
+    "name": "简体中文",
+    "appTitle": "自动跟读复读机",
+    "pageTitle": "自动跟读复读机 — 免按键语音复读",
+    "language": "语言",
+    "help": "使用说明",
+    "close": "关闭",
+    "auto": "自动检测",
+    "clearClip": "清除录音",
+    "startBtn": "开始聆听",
+    "stopBtn": "停止",
+    "replayBtn": "重播",
+    "stopReplayBtn": "停止",
+    "shareApp": "分享这个工具",
+    "shareCopied": "已复制链接",
+    "shareFailed": "无法复制链接",
+    "clipCleared": "已从内存清除录音",
+    "thresholdLabel": "触发灵敏度",
+    "tuneLabel": "高级设置",
+    "settingsTitle": "复读机设置",
+    "silenceLabel": "停顿几秒后播回",
+    "speedLabel": "播回语速",
+    "cooldownLabel": "播完冷却期",
+    "maxClipLabel": "单句最长秒数",
+    "echoCancelLabel": "硬件回声消除",
+    "resetSettings": "重置设置",
+    "settingsReset": "已恢复默认设置",
+    "reloadPage": "重新加载",
+    "fatalError": "发生了意外错误。",
+    "guardOff": "麦克风关闭",
+    "guardArmed": "检测开启",
+    "guardRec": "录音中",
+    "guardEcho": "检测锁定・播音中",
+    "guardCool": "冷却护栏",
+    "stateIdle": "待命中",
+    "stateArmed": "聆听中",
+    "stateRecording": "录音中…",
+    "stateHolding": "停顿 {s} 秒…",
+    "statePlaying": "播回中",
+    "stateCooldown": "冷却中…",
+    "stateError": "无法使用麦克风",
+    "hintIdle": "点按“开始聆听”，直接开口说话即可。",
+    "hintArmed": "音量超过虚线即自动开始录音。",
+    "hintRecording": "讲完停顿一下，系统会立刻播回。",
+    "hintPlaying": "播音期间强制关闭检测，防止回授死循环。",
+    "hintCooldown": "短暂冷却后自动恢复聆听。",
+    "hintClipReady": "可点“重播”再听一次，或再按开始继续循环。",
+    "hintErrInsecure": "麦克风需要 HTTPS 或本地 localhost。",
+    "hintErrDenied": "麦克风权限被拒绝，请在浏览器设置中允许。",
+    "hintErrUnsupported": "当前浏览器不支持麦克风录音。",
+    "hintErrPlayback": "请点一次“重播”以解锁播放。",
+    "hintErrShort": "声音过短，已视为杂音忽略。",
+    "guideTitle": "使用方式与护栏",
+    "guideStep1": "**免按键循环：**点击**开始聆听**后直接开口，音量超过**门限虚线**自动录音；停顿约 **1 秒**即刻播回，再开口自动覆盖上一句。",
+    "guideStep2": "**防回授护栏：**播回期间**强制关闭麦克风检测**，播完再加上 **400ms 冷却期**，避免喇叭声音自激。建议佩戴**耳机**。",
+    "guideStep3": "**纯内存隐私：**内存中仅保留**最后一句**，**不存档、零上传**。iPhone 静音或切换应用可能暂停播放。",
+    "guideKeys": "**快捷键：**空格开始/停止，R 重播，Esc 关闭说明，**Ctrl+S / ⌘S** 下载离线 HTML。",
+    "pastTitle": "历史版本",
+    "pastCurrent": "当前版本",
+    "pastHint": "旧版会在新标签页中打开，版本固定，设置单独保存，不影响当前版本。也可下载单个 HTML 文件。",
+    "openPast": "打开",
+    "savePast": "下载",
+    "pastAll": "显示全部版本",
+    "pastLoading": "正在加载…",
+    "pastEmpty": "暂无可用的旧版。",
+    "pastUnavailable": "加载失败。请联网后重新展开历史版本。",
+    "installApple": "在 Safari 中点“分享”→“添加到主屏幕”→“添加”。",
+    "installAndroid": "在 Chrome 中点按“⋮”，选择“安装”或“添加到主屏幕”，再按提示操作。",
+    "download": "下载离线版 HTML",
+    "browserUpdates": "浏览器每次打开时自动检查并更新。",
+    "updates": "主屏幕版仅在你点击“检查更新并安装”时更新，下次打开时生效。",
+    "downloadHelp": "将当前版本另存为离线 HTML。下载不会更新已安装的应用。更新后请重新下载。",
+    "fixedVersion": "离线 HTML 即使联网也不会自动更新。想用新版时，请重新下载。",
+    "author": "TaiOne，谐音“台湾”。希望你喜欢这些小工具，也因此多喜欢台湾一点。",
+    "feedback": "反馈问题／建议／许愿",
+    "otherApps": "查看 TaiOne 的其他应用 ↗",
+    "checkUpdate": "检查更新并安装",
+    "checking": "检查中…",
+    "latest": "已是最新版。",
+    "updated": "新版已下载，下次打开时生效。",
+    "updateFailed": "更新失败，请检查网络后重试。"
+  },
+  "ja": {
+    "name": "日本語",
+    "appTitle": "自動復唱機",
+    "pageTitle": "自動復唱機 — ハンズフリー音声リピーター",
+    "language": "言語",
+    "help": "使い方",
+    "close": "閉じる",
+    "auto": "自動",
+    "clearClip": "録音を消去",
+    "startBtn": "開始",
+    "stopBtn": "停止",
+    "replayBtn": "再生",
+    "stopReplayBtn": "停止",
+    "shareApp": "このツールを共有",
+    "shareCopied": "リンクをコピーしました",
+    "shareFailed": "コピーできませんでした",
+    "clipCleared": "メモリから消去しました",
+    "thresholdLabel": "検出レベル",
+    "tuneLabel": "設定",
+    "settingsTitle": "デッキ設定",
+    "silenceLabel": "無音後の再生待ち",
+    "speedLabel": "再生速度",
+    "cooldownLabel": "再生後クールダウン",
+    "maxClipLabel": "最長録音時間",
+    "echoCancelLabel": "エコーキャンセル",
+    "resetSettings": "設定を戻す",
+    "settingsReset": "初期設定に戻しました",
+    "reloadPage": "再読み込み",
+    "fatalError": "予期しないエラーが発生しました。",
+    "guardOff": "マイク停止",
+    "guardArmed": "検出中",
+    "guardRec": "録音中",
+    "guardEcho": "検出ロック・再生中",
+    "guardCool": "待機ガード",
+    "stateIdle": "待機中",
+    "stateArmed": "聞き取り中",
+    "stateRecording": "録音中…",
+    "stateHolding": "無音 {s}秒…",
+    "statePlaying": "再生中",
+    "stateCooldown": "クールダウン…",
+    "stateError": "マイク利用不可",
+    "hintIdle": "「開始」を押してそのまま話してください。",
+    "hintArmed": "点線を超える音量で自動的に録音します。",
+    "hintRecording": "話し終えて一拍置くとすぐ再生します。",
+    "hintPlaying": "再生中はハウリング防止のため検出を停止します。",
+    "hintCooldown": "短い待機後に自動で再開します。",
+    "hintClipReady": "「再生」でもう一度聞くか、開始でループ再開。",
+    "hintErrInsecure": "マイクは HTTPS または localhost が必要です。",
+    "hintErrDenied": "マイクの使用が拒否されました。",
+    "hintErrUnsupported": "このブラウザは録音に対応していません。",
+    "hintErrPlayback": "「再生」を一度タップして音を有効にしてください。",
+    "hintErrShort": "短すぎるためノイズとして無視しました。",
+    "guideTitle": "仕組みと使い方",
+    "guideStep1": "**ハンズフリー:** **開始**を押して話すだけ。**しきい値ライン**を超えると自動録音し、**約1秒の無音**で即再生。話し始めると自動で上書きします。",
+    "guideStep2": "**ループ防止:** 再生中はマイク検出を**強制停止**し、終了後 **400ms のクールダウン**を設けます。**イヤホン**推奨です。",
+    "guideStep3": "**完全ローカル:** メモリ上に**直前の1フレーズのみ**保持。**保存・送信は一切なし**。iPhoneのマナーモードやバックグラウンド切替に注意してください。",
+    "guideKeys": "**ショートカット:** Space 開始/停止、R 再再生、Esc 閉じる、**Ctrl+S / ⌘S** オフライン保存。",
+    "pastTitle": "バージョン履歴",
+    "pastCurrent": "現在のバージョン",
+    "pastHint": "旧版は別のタブで開きます。自動更新はなく、設定は別に保存されます。現在の版には影響しません。HTML ファイルもダウンロードできます。",
+    "openPast": "開く",
+    "savePast": "ダウンロード",
+    "pastAll": "すべてのバージョンを表示",
+    "pastLoading": "読み込み中…",
+    "pastEmpty": "利用できる旧版はありません。",
+    "pastUnavailable": "接続を確認して履歴を開き直してください。",
+    "installApple": "Safari で「共有」→「ホーム画面に追加」→「追加」。",
+    "installAndroid": "Chrome で「⋮」をタップし、「インストール」または「ホーム画面に追加」を選んで画面の指示に従います。",
+    "download": "オフライン版 HTML を保存",
+    "browserUpdates": "ブラウザでは開くたびに更新を確認します。",
+    "updates": "インストール版は「更新を確認してインストール」を押したときだけ更新され、次回起動時に反映されます。",
+    "downloadHelp": "現在の版をオフライン用 HTML として保存します。インストール版は更新されません。更新後に再度ダウンロードしてください。",
+    "fixedVersion": "HTML ファイルはオンラインでも自動更新されません。新版を使うには再度ダウンロードしてください。",
+    "author": "TaiOne は「台湾」と響きが似ています。この小さなツールを気に入って、台湾のことも少し好きになってくれたらうれしいです。",
+    "feedback": "不具合報告・ご提案・リクエスト",
+    "otherApps": "TaiOne の他のアプリを見る ↗",
+    "checkUpdate": "更新を確認してインストール",
+    "checking": "確認中…",
+    "latest": "最新のバージョンです。",
+    "updated": "次回起動時に新しいバージョンが適用されます。",
+    "updateFailed": "更新できませんでした。接続を確認して再試行してください。"
+  },
+  "ko": {
+    "name": "한국어",
+    "appTitle": "자동 따라말하기",
+    "pageTitle": "자동 따라말하기 — 핸즈프리 음성 반복기",
+    "language": "언어",
+    "help": "도움말",
+    "close": "닫기",
+    "auto": "자동",
+    "clearClip": "녹음 지우기",
+    "startBtn": "시작",
+    "stopBtn": "중지",
+    "replayBtn": "다시 듣기",
+    "stopReplayBtn": "중지",
+    "shareApp": "이 도구 공유",
+    "shareCopied": "링크를 복사했습니다",
+    "shareFailed": "복사하지 못했습니다",
+    "clipCleared": "메모리에서 삭제했습니다",
+    "thresholdLabel": "감지 임계값",
+    "tuneLabel": "설정",
+    "settingsTitle": "데크 설정",
+    "silenceLabel": "재생 전 무음 대기",
+    "speedLabel": "재생 속도",
+    "cooldownLabel": "재생 후 쿨다운",
+    "maxClipLabel": "최대 문장 길이",
+    "echoCancelLabel": "에코 제거",
+    "resetSettings": "설정 초기화",
+    "settingsReset": "기본값으로 복원했습니다",
+    "reloadPage": "새로고침",
+    "fatalError": "예기치 않은 오류가 발생했습니다.",
+    "guardOff": "마이크 꺼짐",
+    "guardArmed": "감지 켜짐",
+    "guardRec": "녹음 중",
+    "guardEcho": "감지 잠금 · 재생",
+    "guardCool": "쿨다운",
+    "stateIdle": "준비됨",
+    "stateArmed": "듣는 중",
+    "stateRecording": "녹음 중…",
+    "stateHolding": "멈춤 {s}초…",
+    "statePlaying": "재생 중",
+    "stateCooldown": "대기 중…",
+    "stateError": "마이크 사용 불가",
+    "hintIdle": "시작을 누르고 편하게 말하세요.",
+    "hintArmed": "점선 위 볼륨이 되면 자동 녹음됩니다.",
+    "hintRecording": "잠시 멈추면 바로 다시 들려줍니다.",
+    "hintPlaying": "하울링 방지를 위해 재생 중 감지를 끕니다.",
+    "hintCooldown": "짧은 쿨다운 후 다시 감지를 시작합니다.",
+    "hintClipReady": "다시 듣기를 누르거나 시작으로 루프를 이어가세요.",
+    "hintErrInsecure": "마이크는 HTTPS 또는 localhost가 필요합니다.",
+    "hintErrDenied": "마이크 권한이 거부되었습니다.",
+    "hintErrUnsupported": "이 브라우저는 녹음을 지원하지 않습니다.",
+    "hintErrPlayback": "다시 듣기를 한 번 눌러 재생을 허용하세요.",
+    "hintErrShort": "너무 짧아 잡음으로 건너뛰었습니다.",
+    "guideTitle": "사용 방법",
+    "guideStep1": "**핸즈프리 반복:** **시작**을 누르고 말하면 **임계선** 초과 시 자동 녹음되고, **약 1초 멈춤** 후 바로 재생됩니다.",
+    "guideStep2": "**피드백 차단:** 재생 중에는 마이크 감지를 **강제 해제**하고 **400ms 쿨다운**을 둡니다. **이어폰** 사용을 권장합니다.",
+    "guideStep3": "**메모리 전용:** 항상 **마지막 한 문장**만 메모리에 유지하며 **저장·업로드 없음**. 무음 모드나 앱 전환 시 재생이 멈출 수 있습니다.",
+    "guideKeys": "**단축키:** Space 시작/중지, R 다시 듣기, Esc 닫기, **Ctrl+S / ⌘S** 오프라인 저장.",
+    "pastTitle": "버전 기록",
+    "pastCurrent": "현재 버전",
+    "pastHint": "이전 버전은 새 탭에서 열리며 자동으로 업데이트되지 않습니다. 설정은 별도로 저장되며 현재 버전에는 영향을 주지 않습니다. HTML 파일도 받을 수 있습니다.",
+    "openPast": "열기",
+    "savePast": "다운로드",
+    "pastAll": "모든 버전 표시",
+    "pastLoading": "불러오는 중…",
+    "pastEmpty": "사용 가능한 이전 버전이 없습니다.",
+    "pastUnavailable": "인터넷 연결을 확인하고 버전 기록을 다시 여세요.",
+    "installApple": "Safari에서 공유 → 홈 화면에 추가 → 추가를 탭하세요.",
+    "installAndroid": "Chrome에서 ⋮ 메뉴를 열고 설치 또는 홈 화면에 추가를 선택한 다음 화면 안내를 따르세요.",
+    "download": "오프라인 HTML 다운로드",
+    "browserUpdates": "브라우저에서는 열 때마다 업데이트를 확인합니다.",
+    "updates": "설치된 앱은 ‘업데이트 확인 및 설치’를 누를 때만 업데이트됩니다. 다음 실행부터 적용됩니다.",
+    "downloadHelp": "현재 버전을 오프라인 HTML로 저장합니다. 설치된 앱은 업데이트되지 않습니다. 업데이트 후 다시 다운로드하세요.",
+    "fixedVersion": "HTML 파일은 인터넷에 연결해도 자동으로 업데이트되지 않습니다. 새 버전은 다시 다운로드하세요.",
+    "author": "TaiOne은 대만의 영어 이름인 Taiwan과 발음이 비슷해요. 이 작은 도구들이 마음에 드셨다면 대만도 조금 더 좋아해 주시면 좋겠어요.",
+    "feedback": "문제 신고 / 제안 / 새 앱 요청",
+    "otherApps": "TaiOne의 다른 앱 보기 ↗",
+    "checkUpdate": "업데이트 확인 및 설치",
+    "checking": "확인 중…",
+    "latest": "최신 버전입니다.",
+    "updated": "새 버전은 다음에 열 때 적용됩니다.",
+    "updateFailed": "업데이트에 실패했습니다. 연결을 확인하고 다시 시도하세요."
+  },
+  "es": {
+    "name": "Español",
+    "appTitle": "Eco automático",
+    "pageTitle": "Eco automático — Repetidor de voz sin manos",
+    "language": "Idioma",
+    "help": "Ayuda",
+    "close": "Cerrar",
+    "auto": "Automático",
+    "clearClip": "Borrar clip",
+    "startBtn": "Iniciar",
+    "stopBtn": "Detener",
+    "replayBtn": "Repetir",
+    "stopReplayBtn": "Detener",
+    "shareApp": "Compartir herramienta",
+    "shareCopied": "Enlace copiado",
+    "shareFailed": "No se pudo copiar",
+    "clipCleared": "Clip borrado de la memoria",
+    "thresholdLabel": "Umbral de activación",
+    "tuneLabel": "Ajustes",
+    "settingsTitle": "Ajustes del deck",
+    "silenceLabel": "Pausa antes del eco",
+    "speedLabel": "Velocidad del eco",
+    "cooldownLabel": "Enfriamiento tras eco",
+    "maxClipLabel": "Duración máxima",
+    "echoCancelLabel": "Cancelación de eco",
+    "resetSettings": "Restablecer",
+    "settingsReset": "Ajustes restablecidos",
+    "reloadPage": "Recargar",
+    "fatalError": "Ocurrió un error inesperado.",
+    "guardOff": "MIC APAGADO",
+    "guardArmed": "VAD ACTIVO",
+    "guardRec": "GRABANDO",
+    "guardEcho": "MIC SILENCIADO · ECO",
+    "guardCool": "PAUSA",
+    "stateIdle": "Listo",
+    "stateArmed": "Escuchando",
+    "stateRecording": "Grabando…",
+    "stateHolding": "Pausa {s}s…",
+    "statePlaying": "Reproduciendo",
+    "stateCooldown": "Enfriando…",
+    "stateError": "Mic no disponible",
+    "hintIdle": "Pulsa Iniciar y habla con naturalidad.",
+    "hintArmed": "Habla sobre la línea para grabar.",
+    "hintRecording": "Haz una pausa al terminar para oír el eco.",
+    "hintPlaying": "Detección pausada para evitar acoples.",
+    "hintCooldown": "Breve pausa antes de volver a escuchar.",
+    "hintClipReady": "Pulsa Repetir o Iniciar para continuar.",
+    "hintErrInsecure": "El micrófono requiere HTTPS o localhost.",
+    "hintErrDenied": "Permiso de micrófono denegado.",
+    "hintErrUnsupported": "Este navegador no admite grabación.",
+    "hintErrPlayback": "Pulsa Repetir una vez para permitir el audio.",
+    "hintErrShort": "Demasiado corto: ignorado como ruido.",
+    "guideTitle": "Cómo funciona",
+    "guideStep1": "**Sin manos:** Pulsa **Iniciar** y habla. Graba al superar la **línea de umbral** y reproduce tras **1,0 s de pausa**.",
+    "guideStep2": "**Protección antiacople:** Durante el eco se **desactiva la detección** más **400 ms de enfriamiento**. Se recomiendan **auriculares**.",
+    "guideStep3": "**Privacidad total:** Solo vive **un clip en memoria**, **sin guardar ni subir**. En iPhone el modo silencio puede pausar el audio.",
+    "guideKeys": "**Atajos:** Espacio iniciar/detener, R repetir, Esc cerrar, **Ctrl+S / ⌘S** guardar HTML sin conexión.",
+    "pastTitle": "Historial de versiones",
+    "pastCurrent": "Versión actual",
+    "pastHint": "Abre una versión fija en otra pestaña con ajustes independientes o descarga el archivo HTML. La versión actual no cambia.",
+    "openPast": "Abrir",
+    "savePast": "Descargar",
+    "pastAll": "Ver todas las versiones",
+    "pastLoading": "Cargando…",
+    "pastEmpty": "No hay versiones anteriores disponibles.",
+    "pastUnavailable": "Comprueba la conexión y vuelve a abrir el historial.",
+    "installApple": "En Safari, toca Compartir → Añadir a pantalla de inicio → Añadir.",
+    "installAndroid": "En Chrome, abre el menú ⋮, elige Instalar o Añadir a la pantalla de inicio y sigue las instrucciones.",
+    "download": "Descargar HTML sin conexión",
+    "browserUpdates": "El navegador busca actualizaciones al abrir la página.",
+    "updates": "Para actualizar la aplicación instalada, pulsa «Buscar e instalar actualizaciones». El cambio se aplicará al volver a abrirla.",
+    "downloadHelp": "Guarda la versión actual como HTML sin conexión. La descarga no actualiza la aplicación instalada. Vuelve a descargar el archivo tras actualizar.",
+    "fixedVersion": "El archivo HTML no se actualiza automáticamente, ni siquiera con conexión. Vuelve a descargarlo para obtener una versión nueva.",
+    "author": "TaiOne suena a Taiwán. Si te gustan estas pequeñas herramientas, espero que también le tomes un poco más de cariño a Taiwán.",
+    "feedback": "Reportar problema / sugerencia / idea",
+    "otherApps": "Más aplicaciones de TaiOne ↗",
+    "checkUpdate": "Buscar e instalar actualizaciones",
+    "checking": "Buscando…",
+    "latest": "Ya tienes la última versión.",
+    "updated": "La actualización se aplicará la próxima vez que abras la aplicación.",
+    "updateFailed": "No se pudo actualizar. Comprueba la conexión y vuelve a intentarlo."
+  },
+  "pt": {
+    "name": "Português",
+    "appTitle": "Eco automático",
+    "pageTitle": "Eco automático — Repetidor de voz mãos-livres",
+    "language": "Idioma",
+    "help": "Ajuda",
+    "close": "Fechar",
+    "auto": "Automático",
+    "clearClip": "Limpar clipe",
+    "startBtn": "Iniciar",
+    "stopBtn": "Parar",
+    "replayBtn": "Repetir",
+    "stopReplayBtn": "Parar",
+    "shareApp": "Compartilhar",
+    "shareCopied": "Link copiado",
+    "shareFailed": "Falha ao copiar",
+    "clipCleared": "Clipe removido da memória",
+    "thresholdLabel": "Limiar de disparo",
+    "tuneLabel": "Ajustes",
+    "settingsTitle": "Ajustes do deck",
+    "silenceLabel": "Pausa antes do eco",
+    "speedLabel": "Velocidade do eco",
+    "cooldownLabel": "Intervalo pós-eco",
+    "maxClipLabel": "Duração máxima",
+    "echoCancelLabel": "Cancelamento de eco",
+    "resetSettings": "Redefinir",
+    "settingsReset": "Ajustes redefinidos",
+    "reloadPage": "Recarregar",
+    "fatalError": "Ocorreu um erro inesperado.",
+    "guardOff": "MIC OFF",
+    "guardArmed": "VAD ON",
+    "guardRec": "GRAVANDO",
+    "guardEcho": "MIC MUDO · ECO",
+    "guardCool": "ESPERA",
+    "stateIdle": "Pronto",
+    "stateArmed": "Ouvindo",
+    "stateRecording": "Gravando…",
+    "stateHolding": "Pausa {s}s…",
+    "statePlaying": "Reproduzindo",
+    "stateCooldown": "Aguardando…",
+    "stateError": "Microfone indisponível",
+    "hintIdle": "Toque em Iniciar e fale naturalmente.",
+    "hintArmed": "Fale acima da linha para gravar.",
+    "hintRecording": "Faça uma pausa para ouvir o eco.",
+    "hintPlaying": "Detecção pausada contra microfonia.",
+    "hintCooldown": "Pausa curta antes de voltar a ouvir.",
+    "hintClipReady": "Toque em Repetir ou Iniciar novamente.",
+    "hintErrInsecure": "O microfone exige HTTPS ou localhost.",
+    "hintErrDenied": "Acesso ao microfone negado.",
+    "hintErrUnsupported": "Este navegador não grava áudio.",
+    "hintErrPlayback": "Toque em Repetir uma vez para liberar o som.",
+    "hintErrShort": "Curto demais — ignorado como ruído.",
+    "guideTitle": "Como funciona",
+    "guideStep1": "**Mãos-livres:** Toque em **Iniciar** e fale. Grava acima da **linha de limiar** e reproduz após **1,0 s de pausa**.",
+    "guideStep2": "**Proteção:** Durante o eco o microfone fica **desativado** mais **400 ms de pausa**. Prefira **fones de ouvido**.",
+    "guideStep3": "**Privacidade:** Apenas **um clipe em memória**, **sem salvar nem enviar**. No iPhone o modo silencioso pode pausar o som.",
+    "guideKeys": "**Atalhos:** Espaço iniciar/parar, R repetir, Esc fechar, **Ctrl+S / ⌘S** salvar HTML offline.",
+    "pastTitle": "Histórico de versões",
+    "pastCurrent": "Versão atual",
+    "pastHint": "Abra uma versão fixa em outra aba com configurações separadas ou baixe o arquivo HTML. A versão atual não muda.",
+    "openPast": "Abrir",
+    "savePast": "Baixar",
+    "pastAll": "Ver todas as versões",
+    "pastLoading": "Carregando…",
+    "pastEmpty": "Não há versões anteriores disponíveis.",
+    "pastUnavailable": "Confira a conexão e abra o histórico novamente.",
+    "installApple": "No Safari, toque em Compartilhar → Adicionar à Tela de Início → Adicionar.",
+    "installAndroid": "No Chrome, abra o menu ⋮, escolha Instalar ou Adicionar à tela inicial e siga as instruções.",
+    "download": "Baixar HTML para uso offline",
+    "browserUpdates": "O navegador procura atualizações ao abrir a página.",
+    "updates": "Para atualizar o aplicativo instalado, toque em “Verificar e instalar atualizações”. A nova versão será usada na próxima abertura.",
+    "downloadHelp": "Salva a versão atual como HTML offline. O download não atualiza o aplicativo instalado. Baixe o arquivo novamente após atualizar.",
+    "fixedVersion": "O arquivo HTML não se atualiza sozinho, mesmo com internet. Baixe-o novamente para obter uma versão mais recente.",
+    "author": "TaiOne soa como Taiwan. Se você gostar destas pequenas ferramentas, espero que goste um pouquinho mais de Taiwan também.",
+    "feedback": "Relatar problema / sugestão / ideia",
+    "otherApps": "Mais apps de TaiOne ↗",
+    "checkUpdate": "Verificar e instalar atualizações",
+    "checking": "Verificando…",
+    "latest": "Você já tem a versão mais recente.",
+    "updated": "A nova versão será aplicada na próxima vez que abrir o app.",
+    "updateFailed": "Falha ao atualizar. Confira a conexão e tente novamente."
+  },
+  "fr": {
+    "name": "Français",
+    "appTitle": "Écho automatique",
+    "pageTitle": "Écho automatique — Répéteur vocal mains libres",
+    "language": "Langue",
+    "help": "Aide",
+    "close": "Fermer",
+    "auto": "Automatique",
+    "clearClip": "Effacer l’extrait",
+    "startBtn": "Démarrer",
+    "stopBtn": "Arrêter",
+    "replayBtn": "Rejouer",
+    "stopReplayBtn": "Arrêter",
+    "shareApp": "Partager cet outil",
+    "shareCopied": "Lien copié",
+    "shareFailed": "Copie impossible",
+    "clipCleared": "Extrait effacé de la mémoire",
+    "thresholdLabel": "Seuil de déclenchement",
+    "tuneLabel": "Réglages",
+    "settingsTitle": "Réglages du lecteur",
+    "silenceLabel": "Pause avant l’écho",
+    "speedLabel": "Vitesse d’écoute",
+    "cooldownLabel": "Délai après l’écho",
+    "maxClipLabel": "Durée maximale",
+    "echoCancelLabel": "Annulation d’écho",
+    "resetSettings": "Réinitialiser",
+    "settingsReset": "Réglages réinitialisés",
+    "reloadPage": "Recharger",
+    "fatalError": "Une erreur inattendue est survenue.",
+    "guardOff": "MICRO OFF",
+    "guardArmed": "VAD ACTIF",
+    "guardRec": "ENREGISTRE",
+    "guardEcho": "MICRO COUPÉ · ÉCHO",
+    "guardCool": "PAUSE",
+    "stateIdle": "Prêt",
+    "stateArmed": "À l’écoute",
+    "stateRecording": "Enregistrement…",
+    "stateHolding": "Pause {s}s…",
+    "statePlaying": "Lecture",
+    "stateCooldown": "Attente…",
+    "stateError": "Micro indisponible",
+    "hintIdle": "Touchez Démarrer et parlez naturellement.",
+    "hintArmed": "Parlez au-dessus du seuil pour enregistrer.",
+    "hintRecording": "Faites une pause pour écouter aussitôt.",
+    "hintPlaying": "Détection coupée contre l’effet Larsen.",
+    "hintCooldown": "Courte pause avant la reprise.",
+    "hintClipReady": "Rejouez ou redémarrez la boucle.",
+    "hintErrInsecure": "Le micro exige HTTPS ou localhost.",
+    "hintErrDenied": "Accès au micro refusé.",
+    "hintErrUnsupported": "Enregistrement non pris en charge.",
+    "hintErrPlayback": "Touchez Rejouer une fois pour activer le son.",
+    "hintErrShort": "Trop court — bruit ignoré.",
+    "guideTitle": "Mode d’emploi",
+    "guideStep1": "**Mains libres :** Touchez **Démarrer** et parlez. L’enregistrement suit la **ligne de seuil** puis rejoue après **1,0 s de pause**.",
+    "guideStep2": "**Anti-Larsen :** Pendant la lecture, la détection est **coupée** avec **400 ms d’attente**. Utilisez un **casque** si possible.",
+    "guideStep3": "**Confidentialité :** Un seul extrait **en mémoire**, **sans sauvegarde ni envoi**. Sur iPhone, le mode silencieux peut couper le son.",
+    "guideKeys": "**Raccourcis :** Espace démarrer/arrêter, R rejouer, Échap fermer, **Ctrl+S / ⌘S** enregistrer hors ligne.",
+    "pastTitle": "Historique des versions",
+    "pastCurrent": "Version actuelle",
+    "pastHint": "Ouvrez une version fixe dans un nouvel onglet avec ses propres réglages ou téléchargez le fichier HTML. La version actuelle reste inchangée.",
+    "openPast": "Ouvrir",
+    "savePast": "Télécharger",
+    "pastAll": "Voir toutes les versions",
+    "pastLoading": "Chargement…",
+    "pastEmpty": "Aucune version antérieure disponible.",
+    "pastUnavailable": "Vérifiez votre connexion et rouvrez l’historique.",
+    "installApple": "Dans Safari, touchez Partager → Sur l’écran d’accueil → Ajouter.",
+    "installAndroid": "Dans Chrome, ouvrez le menu ⋮, choisissez Installer ou Ajouter à l’écran d’accueil, puis suivez les instructions.",
+    "download": "Télécharger le fichier HTML hors ligne",
+    "browserUpdates": "Le navigateur recherche les mises à jour à chaque ouverture.",
+    "updates": "Pour mettre à jour l’application installée, choisissez « Rechercher et installer les mises à jour ». La mise à jour prendra effet à la prochaine ouverture.",
+    "downloadHelp": "Enregistre la version actuelle en HTML hors ligne sans mettre à jour l’application installée. Téléchargez à nouveau le fichier après la mise à jour.",
+    "fixedVersion": "Le fichier HTML ne se met jamais à jour automatiquement, même en ligne. Téléchargez-le à nouveau pour obtenir une version plus récente.",
+    "author": "TaiOne se prononce presque comme Taïwan. Si ces petits outils vous plaisent, j’espère qu’ils vous feront aimer Taïwan un peu plus.",
+    "feedback": "Signaler un bug / suggestion / idée",
+    "otherApps": "Autres apps de TaiOne ↗",
+    "checkUpdate": "Rechercher et installer les mises à jour",
+    "checking": "Vérification…",
+    "latest": "La version est à jour.",
+    "updated": "La mise à jour s’appliquera à la prochaine ouverture.",
+    "updateFailed": "Échec de la mise à jour. Vérifiez la connexion et réessayez."
+  },
+  "de": {
+    "name": "Deutsch",
+    "appTitle": "Sprach-Echo",
+    "pageTitle": "Sprach-Echo — Freihändiger Sprach-Repeater",
+    "language": "Sprache",
+    "help": "Hilfe",
+    "close": "Schließen",
+    "auto": "Automatisch",
+    "clearClip": "Clip löschen",
+    "startBtn": "Starten",
+    "stopBtn": "Stopp",
+    "replayBtn": "Nochmal",
+    "stopReplayBtn": "Stopp",
+    "shareApp": "Tool teilen",
+    "shareCopied": "Link kopiert",
+    "shareFailed": "Kopieren fehlgeschlagen",
+    "clipCleared": "Clip aus Speicher gelöscht",
+    "thresholdLabel": "Auslöseschwelle",
+    "tuneLabel": "Einstellungen",
+    "settingsTitle": "Deck-Einstellungen",
+    "silenceLabel": "Pause vor Echo",
+    "speedLabel": "Wiedergabetempo",
+    "cooldownLabel": "Abkühlzeit",
+    "maxClipLabel": "Max. Satzlänge",
+    "echoCancelLabel": "Echounterdrückung",
+    "resetSettings": "Zurücksetzen",
+    "settingsReset": "Einstellungen zurückgesetzt",
+    "reloadPage": "Neu laden",
+    "fatalError": "Ein unerwarteter Fehler ist aufgetreten.",
+    "guardOff": "MIKRO AUS",
+    "guardArmed": "VAD AN",
+    "guardRec": "AUFNAHME",
+    "guardEcho": "MIKRO STUMM · ECHO",
+    "guardCool": "SPERRE",
+    "stateIdle": "Bereit",
+    "stateArmed": "Lauscht",
+    "stateRecording": "Aufnahme…",
+    "stateHolding": "Pause {s}s…",
+    "statePlaying": "Wiedergabe",
+    "stateCooldown": "Kurze Pause…",
+    "stateError": "Mikro nicht verfügbar",
+    "hintIdle": "Starten tippen und natürlich sprechen.",
+    "hintArmed": "Über der Linie sprechen zum Aufnehmen.",
+    "hintRecording": "Kurz pausieren für sofortiges Echo.",
+    "hintPlaying": "Erkennung gestoppt gegen Rückkopplung.",
+    "hintCooldown": "Kurze Sperre vor dem nächsten Zuhören.",
+    "hintClipReady": "Nochmal anhören oder Schleife starten.",
+    "hintErrInsecure": "Mikrofon erfordert HTTPS oder localhost.",
+    "hintErrDenied": "Mikrofonzugriff wurde verweigert.",
+    "hintErrUnsupported": "Browser unterstützt keine Aufnahme.",
+    "hintErrPlayback": "Einmal Nochmal tippen zum Freigeben.",
+    "hintErrShort": "Zu kurz — als Rauschen verworfen.",
+    "guideTitle": "So funktioniert es",
+    "guideStep1": "**Freihändig:** **Starten** tippen und sprechen. Ab der **Schwellenlinie** wird aufgenommen und nach **1,0 s Pause** abgespielt.",
+    "guideStep2": "**Rückkopplungsschutz:** Während der Wiedergabe bleibt die Erkennung **strikt aus**, danach folgen **400 ms Pause**. **Kopfhörer** empfohlen.",
+    "guideStep3": "**Datenschutz:** Nur **ein Clip im RAM**, **ohne Speichern oder Upload**. Stummschaltung am iPhone kann die Wiedergabe stoppen.",
+    "guideKeys": "**Tasten:** Leertaste Start/Stopp, R Nochmal, Esc Schließen, **Ctrl+S / ⌘S** Offline-HTML.",
+    "pastTitle": "Versionsverlauf",
+    "pastCurrent": "Aktuelle Version",
+    "pastHint": "Öffne eine feste Version mit eigenen Einstellungen in einem neuen Tab oder lade die HTML-Datei herunter. Die aktuelle Version bleibt unverändert.",
+    "openPast": "Öffnen",
+    "savePast": "Herunterladen",
+    "pastAll": "Alle Versionen anzeigen",
+    "pastLoading": "Wird geladen…",
+    "pastEmpty": "Keine älteren Versionen verfügbar.",
+    "pastUnavailable": "Prüfe die Internetverbindung und öffne den Versionsverlauf erneut.",
+    "installApple": "In Safari auf Teilen → Zum Home-Bildschirm → Hinzufügen tippen.",
+    "installAndroid": "Öffne in Chrome das Menü ⋮, wähle „Installieren“ oder „Zum Startbildschirm hinzufügen“ und folge den Anweisungen.",
+    "download": "HTML für die Offline-Nutzung laden",
+    "browserUpdates": "Der Browser sucht bei jedem Öffnen nach Updates.",
+    "updates": "Zum Aktualisieren der installierten App „Updates suchen und installieren“ wählen. Die neue Version wird beim nächsten Öffnen aktiv.",
+    "downloadHelp": "Speichert die aktuelle Version als Offline-HTML. Die installierte App bleibt unverändert. Nach einem Update die Datei erneut herunterladen.",
+    "fixedVersion": "Die HTML-Datei wird auch mit Internetverbindung nicht automatisch aktualisiert. Lade sie für eine neuere Version erneut herunter.",
+    "author": "TaiOne klingt wie Taiwan. Wenn dir diese kleinen Helfer gefallen, hoffe ich, dass dir auch Taiwan ein wenig mehr ans Herz wächst.",
+    "feedback": "Problem melden / Vorschlag / Wunsch",
+    "otherApps": "Weitere Apps von TaiOne ↗",
+    "checkUpdate": "Updates suchen und installieren",
+    "checking": "Suche läuft…",
+    "latest": "Die Version ist aktuell.",
+    "updated": "Das Update wird beim nächsten Öffnen wirksam.",
+    "updateFailed": "Update fehlgeschlagen. Prüfe die Verbindung und versuche es erneut."
+  },
+  "it": {
+    "name": "Italiano",
+    "appTitle": "Eco automatico",
+    "pageTitle": "Eco automatico — Ripetitore vocale a mani libere",
+    "language": "Lingua",
+    "help": "Guida",
+    "close": "Chiudi",
+    "auto": "Automatica",
+    "clearClip": "Cancella clip",
+    "startBtn": "Avvia",
+    "stopBtn": "Ferma",
+    "replayBtn": "Riascolta",
+    "stopReplayBtn": "Ferma",
+    "shareApp": "Condividi strumento",
+    "shareCopied": "Link copiato",
+    "shareFailed": "Impossibile copiare",
+    "clipCleared": "Clip rimossa dalla memoria",
+    "thresholdLabel": "Soglia di attivazione",
+    "tuneLabel": "Impostazioni",
+    "settingsTitle": "Impostazioni deck",
+    "silenceLabel": "Pausa prima dell’eco",
+    "speedLabel": "Velocità eco",
+    "cooldownLabel": "Pausa post-eco",
+    "maxClipLabel": "Durata massima",
+    "echoCancelLabel": "Cancellazione eco",
+    "resetSettings": "Ripristina",
+    "settingsReset": "Impostazioni ripristinate",
+    "reloadPage": "Ricarica",
+    "fatalError": "Si è verificato un errore imprevisto.",
+    "guardOff": "MIC OFF",
+    "guardArmed": "VAD ON",
+    "guardRec": "REGISTRA",
+    "guardEcho": "MIC MUTO · ECO",
+    "guardCool": "ATTESA",
+    "stateIdle": "Pronto",
+    "stateArmed": "In ascolto",
+    "stateRecording": "Registrazione…",
+    "stateHolding": "Pausa {s}s…",
+    "statePlaying": "Riproduzione",
+    "stateCooldown": "Attesa…",
+    "stateError": "Microfono non disponibile",
+    "hintIdle": "Tocca Avvia e parla normalmente.",
+    "hintArmed": "Parla sopra la linea per registrare.",
+    "hintRecording": "Fai una pausa per ascoltare subito l’eco.",
+    "hintPlaying": "Rilevamento sospeso anti-feedback.",
+    "hintCooldown": "Breve attesa prima di riascoltare.",
+    "hintClipReady": "Riascolta o riparti con il ciclo.",
+    "hintErrInsecure": "Il microfono richiede HTTPS o localhost.",
+    "hintErrDenied": "Accesso al microfono negato.",
+    "hintErrUnsupported": "Browser non compatibile con la registrazione.",
+    "hintErrPlayback": "Tocca Riascolta una volta per attivare l’audio.",
+    "hintErrShort": "Troppo breve: ignorato come rumore.",
+    "guideTitle": "Come funziona",
+    "guideStep1": "**Mani libere:** Tocca **Avvia** e parla. Registra oltre la **linea di soglia** e riascolti dopo **1,0 s di pausa**.",
+    "guideStep2": "**Anti-feedback:** Durante l’eco il rilevamento resta **spento**, seguito da **400 ms di attesa**. Consigliate le **cuffie**.",
+    "guideStep3": "**Privacy:** Solo **una clip in RAM**, **nessun salvataggio né invio**. Su iPhone la modalità silenziosa può fermare l’audio.",
+    "guideKeys": "**Scorciatoie:** Spazio avvia/ferma, R riascolta, Esc chiude, **Ctrl+S / ⌘S** HTML offline.",
+    "pastTitle": "Cronologia versioni",
+    "pastCurrent": "Versione attuale",
+    "pastHint": "Apri una versione fissa in una nuova scheda con impostazioni separate o scarica il file HTML. La versione attuale non cambia.",
+    "openPast": "Apri",
+    "savePast": "Scarica",
+    "pastAll": "Mostra tutte le versioni",
+    "pastLoading": "Caricamento…",
+    "pastEmpty": "Nessuna versione precedente disponibile.",
+    "pastUnavailable": "Controlla la connessione e riapri la cronologia.",
+    "installApple": "In Safari tocca Condividi → Aggiungi alla schermata Home → Aggiungi.",
+    "installAndroid": "In Chrome, apri il menu ⋮, scegli Installa o Aggiungi a schermata Home e segui le istruzioni.",
+    "download": "Scarica HTML per l’uso offline",
+    "browserUpdates": "Il browser cerca aggiornamenti a ogni apertura.",
+    "updates": "Per aggiornare l’app installata, seleziona «Cerca e installa aggiornamenti». La nuova versione sarà attiva alla prossima apertura.",
+    "downloadHelp": "Salva la versione attuale come HTML offline senza aggiornare l’app installata. Scarica di nuovo il file dopo l’aggiornamento.",
+    "fixedVersion": "Il file HTML non si aggiorna da solo, nemmeno online. Scaricalo di nuovo per ottenere una versione più recente.",
+    "author": "TaiOne suona come Taiwan. Se questi piccoli strumenti ti piacciono, spero che ti facciano amare un po’ di più anche Taiwan.",
+    "feedback": "Segnala problema / suggerimento / idea",
+    "otherApps": "Altre app di TaiOne ↗",
+    "checkUpdate": "Cerca e installa aggiornamenti",
+    "checking": "Verifica in corso…",
+    "latest": "Hai già la versione più recente.",
+    "updated": "L’aggiornamento sarà applicato alla prossima apertura.",
+    "updateFailed": "Aggiornamento non riuscito. Verifica la connessione e riprova."
+  },
+  "ru": {
+    "name": "Русский",
+    "appTitle": "Авто-эхо",
+    "pageTitle": "Авто-эхо — Голосовой репитер без рук",
+    "language": "Язык",
+    "help": "Справка",
+    "close": "Закрыть",
+    "auto": "Автоматически",
+    "clearClip": "Очистить запись",
+    "startBtn": "Старт",
+    "stopBtn": "Стоп",
+    "replayBtn": "Повтор",
+    "stopReplayBtn": "Стоп",
+    "shareApp": "Поделиться",
+    "shareCopied": "Ссылка скопирована",
+    "shareFailed": "Не удалось скопировать",
+    "clipCleared": "Запись удалена из памяти",
+    "thresholdLabel": "Порог срабатывания",
+    "tuneLabel": "Настройки",
+    "settingsTitle": "Настройки деки",
+    "silenceLabel": "Пауза перед повтором",
+    "speedLabel": "Скорость повтора",
+    "cooldownLabel": "Охлаждение после эха",
+    "maxClipLabel": "Макс. длина фразы",
+    "echoCancelLabel": "Подавление эха",
+    "resetSettings": "Сбросить",
+    "settingsReset": "Настройки сброшены",
+    "reloadPage": "Обновить",
+    "fatalError": "Произошла непредвиденная ошибка.",
+    "guardOff": "МИКР. ВЫКЛ",
+    "guardArmed": "VAD ВКЛ",
+    "guardRec": "ЗАПИСЬ",
+    "guardEcho": "МИКР. БЛОК · ЭХО",
+    "guardCool": "ПАУЗА",
+    "stateIdle": "Готово",
+    "stateArmed": "Слушаю",
+    "stateRecording": "Запись…",
+    "stateHolding": "Пауза {s}с…",
+    "statePlaying": "Повтор",
+    "stateCooldown": "Ожидание…",
+    "stateError": "Микрофон недоступен",
+    "hintIdle": "Нажмите «Старт» и говорите.",
+    "hintArmed": "Говорите выше пунктира для записи.",
+    "hintRecording": "Сделайте паузу, чтобы сразу услышать себя.",
+    "hintPlaying": "Детектор выключен от обратной связи.",
+    "hintCooldown": "Короткая пауза перед новым циклом.",
+    "hintClipReady": "Нажмите «Повтор» или снова «Старт».",
+    "hintErrInsecure": "Микрофону нужен HTTPS или localhost.",
+    "hintErrDenied": "Доступ к микрофону запрещён.",
+    "hintErrUnsupported": "Браузер не поддерживает запись.",
+    "hintErrPlayback": "Нажмите «Повтор» один раз, чтобы включить звук.",
+    "hintErrShort": "Слишком коротко — пропущено как шум.",
+    "guideTitle": "Как это работает",
+    "guideStep1": "**Без рук:** Нажмите **Старт** и говорите. Выше **линии порога** идёт запись, через **1,0 с паузы** звучит повтор.",
+    "guideStep2": "**Защита от эха:** Во время повтора детектор **строго выключен**, затем **400 мс паузы**. Лучше с **наушниками**.",
+    "guideStep3": "**Приватность:** В памяти только **одна фраза**, **без сохранения и отправки**. На iPhone тихий режим может мешать звуку.",
+    "guideKeys": "**Клавиши:** Пробел старт/стоп, R повтор, Esc закрыть, **Ctrl+S / ⌘S** офлайн HTML.",
+    "pastTitle": "История версий",
+    "pastCurrent": "Текущая версия",
+    "pastHint": "Откройте версию без автообновлений в новой вкладке с отдельными настройками или скачайте HTML-файл. Текущая версия не изменится.",
+    "openPast": "Открыть",
+    "savePast": "Скачать",
+    "pastAll": "Все версии",
+    "pastLoading": "Загрузка…",
+    "pastEmpty": "Нет доступных предыдущих версий.",
+    "pastUnavailable": "Проверьте подключение и снова откройте историю версий.",
+    "installApple": "В Safari нажмите «Поделиться» → «На экран Домой» → «Добавить».",
+    "installAndroid": "В Chrome откройте меню ⋮, выберите «Установить» или «Добавить на главный экран» и следуйте инструкциям.",
+    "download": "Скачать HTML для работы офлайн",
+    "browserUpdates": "При каждом открытии браузер проверяет обновления.",
+    "updates": "Чтобы обновить установленное приложение, нажмите «Проверить и установить обновления». Новая версия откроется при следующем запуске.",
+    "downloadHelp": "Сохраните текущую версию в автономный HTML-файл. Скачивание не обновляет установленное приложение. После обновления скачайте файл снова.",
+    "fixedVersion": "HTML-файл не обновляется автоматически даже при подключении к интернету. Чтобы получить новую версию, скачайте файл ещё раз.",
+    "author": "TaiOne созвучно слову «Тайвань». Надеюсь, если вам понравятся эти маленькие инструменты, Тайвань тоже станет вам чуточку ближе.",
+    "feedback": "Сообщить о проблеме / идея / пожелание",
+    "otherApps": "Другие приложения TaiOne ↗",
+    "checkUpdate": "Проверить и установить обновления",
+    "checking": "Проверка…",
+    "latest": "У вас последняя версия.",
+    "updated": "Новая версия будет доступна при следующем запуске.",
+    "updateFailed": "Не удалось обновить. Проверьте подключение и повторите попытку."
+  },
+  "tr": {
+    "name": "Türkçe",
+    "appTitle": "Otomatik Yankı",
+    "pageTitle": "Otomatik Yankı — Eller Serbest Ses Tekrarlayıcı",
+    "language": "Dil",
+    "help": "Yardım",
+    "close": "Kapat",
+    "auto": "Otomatik",
+    "clearClip": "Kaydı sil",
+    "startBtn": "Başlat",
+    "stopBtn": "Durdur",
+    "replayBtn": "Tekrar",
+    "stopReplayBtn": "Durdur",
+    "shareApp": "Aracı paylaş",
+    "shareCopied": "Bağlantı kopyalandı",
+    "shareFailed": "Kopyalanamadı",
+    "clipCleared": "Kayıt bellekten silindi",
+    "thresholdLabel": "Tetik eşiği",
+    "tuneLabel": "Ayarlar",
+    "settingsTitle": "Kayıt ayarları",
+    "silenceLabel": "Yankı öncesi bekleme",
+    "speedLabel": "Yankı hızı",
+    "cooldownLabel": "Bekleme süresi",
+    "maxClipLabel": "Maks. süre",
+    "echoCancelLabel": "Yankı engelleme",
+    "resetSettings": "Sıfırla",
+    "settingsReset": "Ayarlar sıfırlandı",
+    "reloadPage": "Yenile",
+    "fatalError": "Beklenmeyen bir hata oluştu.",
+    "guardOff": "MİK KAPALI",
+    "guardArmed": "VAD AÇIK",
+    "guardRec": "KAYITTA",
+    "guardEcho": "MİK KİLİTLİ · YANKI",
+    "guardCool": "SOĞUMA",
+    "stateIdle": "Hazır",
+    "stateArmed": "Dinliyor",
+    "stateRecording": "Kaydediliyor…",
+    "stateHolding": "Bekleme {s}sn…",
+    "statePlaying": "Oynatılıyor",
+    "stateCooldown": "Bekleniyor…",
+    "stateError": "Mikrofon yok",
+    "hintIdle": "Başlat’a dokunup doğal konuşun.",
+    "hintArmed": "Kayıt için çizginin üstünde konuşun.",
+    "hintRecording": "Hemen dinlemek için kısa duraklayın.",
+    "hintPlaying": "Geri besleme önleme için algılama kapalı.",
+    "hintCooldown": "Tekrar dinlemeden önce kısa koruma.",
+    "hintClipReady": "Tekrar dinleyin veya döngüyü başlatın.",
+    "hintErrInsecure": "Mikrofon için HTTPS veya localhost gerekir.",
+    "hintErrDenied": "Mikrofon izni reddedildi.",
+    "hintErrUnsupported": "Tarayıcı ses kaydını desteklemiyor.",
+    "hintErrPlayback": "Sesi açmak için Tekrar’a dokunun.",
+    "hintErrShort": "Çok kısa — gürültü olarak atlandı.",
+    "guideTitle": "Nasıl çalışır",
+    "guideStep1": "**Eller serbest:** **Başlat**’a dokunup konuşun. **Eşik çizgisi** üstünde kaydeder, **1,0 sn duraklama** sonra çalar.",
+    "guideStep2": "**Geri besleme koruması:** Çalarken algılama **kapalı** kalır, ardından **400 ms soğuma** gelir. **Kulaklık** önerilir.",
+    "guideStep3": "**Gizlilik:** Bellekte yalnız **tek klip** tutulur, **kayıt veya yükleme yok**. iPhone sessiz modu sesi etkileyebilir.",
+    "guideKeys": "**Kısayollar:** Boşluk başlat/durdur, R tekrar, Esc kapat, **Ctrl+S / ⌘S** çevrimdışı HTML.",
+    "pastTitle": "Sürüm geçmişi",
+    "pastCurrent": "Geçerli sürüm",
+    "pastHint": "Ayarları ayrı tutulan sabit bir sürümü yeni sekmede açın veya HTML dosyasını indirin. Geçerli sürüm değişmez.",
+    "openPast": "Aç",
+    "savePast": "İndir",
+    "pastAll": "Tüm sürümleri göster",
+    "pastLoading": "Yükleniyor…",
+    "pastEmpty": "Önceki sürüm yok.",
+    "pastUnavailable": "Bağlantıyı kontrol edip sürüm geçmişini yeniden açın.",
+    "installApple": "Safari’de Paylaş → Ana Ekrana Ekle → Ekle seçeneklerine dokunun.",
+    "installAndroid": "Chrome’da ⋮ menüsünü açın, Yükle veya Ana ekrana ekle seçeneğine dokunun ve talimatları izleyin.",
+    "download": "Çevrimdışı HTML dosyasını indir",
+    "browserUpdates": "Tarayıcı her açılışta güncellemeleri denetler.",
+    "updates": "Yüklü uygulamayı güncellemek için “Güncellemeleri denetle ve yükle” seçeneğine dokunun. Yeni sürüm bir sonraki açılışta etkinleşir.",
+    "downloadHelp": "Geçerli sürümü çevrimdışı HTML olarak kaydeder. Yüklü uygulama güncellenmez. Güncellemeden sonra dosyayı yeniden indirin.",
+    "fixedVersion": "HTML dosyası internete bağlıyken bile otomatik olarak güncellenmez. Yeni sürüm için dosyayı yeniden indirin.",
+    "author": "TaiOne, Tayvan gibi okunuyor. Umarım bu küçük araçları beğenir ve Tayvan’ı da biraz daha seversiniz.",
+    "feedback": "Sorun bildir / öneri / yeni uygulama isteği",
+    "otherApps": "TaiOne’un diğer uygulamaları ↗",
+    "checkUpdate": "Güncellemeleri denetle ve yükle",
+    "checking": "Kontrol ediliyor…",
+    "latest": "Sürüm güncel.",
+    "updated": "Güncelleme bir sonraki açılışta uygulanacak.",
+    "updateFailed": "Güncelleme başarısız. Bağlantıyı kontrol edip tekrar deneyin."
+  },
+  "ar": {
+    "name": "العربية",
+    "appTitle": "صدى تلقائي",
+    "pageTitle": "صدى تلقائي — مُكرر صوت بدون لمس",
+    "language": "اللغة",
+    "help": "المساعدة",
+    "close": "إغلاق",
+    "auto": "تلقائي",
+    "clearClip": "مسح المقطع",
+    "startBtn": "بدء",
+    "stopBtn": "إيقاف",
+    "replayBtn": "إعادة",
+    "stopReplayBtn": "إيقاف",
+    "shareApp": "مشاركة الأداة",
+    "shareCopied": "تم نسخ الرابط",
+    "shareFailed": "تعذر النسخ",
+    "clipCleared": "تم مسح المقطع من الذاكرة",
+    "thresholdLabel": "عتبة الالتقاط",
+    "tuneLabel": "الإعدادات",
+    "settingsTitle": "إعدادات المسجل",
+    "silenceLabel": "التوقف قبل الإعادة",
+    "speedLabel": "سرعة الإعادة",
+    "cooldownLabel": "فترة التهدئة",
+    "maxClipLabel": "أقصى مدة",
+    "echoCancelLabel": "إلغاء الصدى",
+    "resetSettings": "إعادة ضبط",
+    "settingsReset": "تمت إعادة الضبط",
+    "reloadPage": "إعادة تحميل",
+    "fatalError": "حدث خطأ غير متوقع.",
+    "guardOff": "ميكروفون مغلق",
+    "guardArmed": "الكشف نشط",
+    "guardRec": "تسجيل",
+    "guardEcho": "مكتوم · صدى",
+    "guardCool": "تهدئة",
+    "stateIdle": "جاهز",
+    "stateArmed": "يستمع",
+    "stateRecording": "جارٍ التسجيل…",
+    "stateHolding": "صمت {s}ث…",
+    "statePlaying": "إعادة التشغيل",
+    "stateCooldown": "تهدئة…",
+    "stateError": "الميكروفون غير متاح",
+    "hintIdle": "اضغط بدء وتحدث بشكل طبيعي.",
+    "hintArmed": "تحدث فوق الخط المتقطع للتسجيل.",
+    "hintRecording": "توقف لحظة لسماع الجملة فورًا.",
+    "hintPlaying": "الكشف متوقف لمنع التغذية الراجعة.",
+    "hintCooldown": "مهلة قصيرة قبل استئناف الاستماع.",
+    "hintClipReady": "اضغط إعادة أو بدء للاستمرار.",
+    "hintErrInsecure": "يحتاج الميكروفون إلى HTTPS أو localhost.",
+    "hintErrDenied": "تم رفض إذن الميكروفون.",
+    "hintErrUnsupported": "المتصفح لا يدعم التسجيل.",
+    "hintErrPlayback": "اضغط إعادة مرة لتفعيل الصوت.",
+    "hintErrShort": "قصير جدًا — تم تجاهله كضوضاء.",
+    "guideTitle": "طريقة العمل",
+    "guideStep1": "**بدون لمس:** اضغط **بدء** وتحدث. يبدأ التسجيل فوق **خط العتبة** ويُعاد بعد **ثانية صمت**.",
+    "guideStep2": "**منع التداخل:** يتوقف الكشف **تمامًا** أثناء التشغيل مع **تهدئة 400 مللي ثانية**. يُفضل استخدام **سماعات**.",
+    "guideStep3": "**الخصوصية:** يُحفظ **مقطع واحد بالذاكرة** فقط دون **تخزين أو رفع**. قد يؤثر الوضع الصامت على iPhone.",
+    "guideKeys": "**اختصارات:** مسافة بدء/إيقاف، R إعادة، Esc إغلاق، **Ctrl+S / ⌘S** حفظ HTML.",
+    "pastTitle": "سجل الإصدارات",
+    "pastCurrent": "الإصدار الحالي",
+    "pastHint": "افتح إصدارًا ثابتًا بإعدادات مستقلة في علامة تبويب جديدة أو نزّل ملف HTML. لن يتغير الإصدار الحالي.",
+    "openPast": "فتح",
+    "savePast": "تنزيل",
+    "pastAll": "عرض كل الإصدارات",
+    "pastLoading": "جارٍ التحميل…",
+    "pastEmpty": "لا توجد إصدارات سابقة متاحة.",
+    "pastUnavailable": "تحقق من الاتصال بالإنترنت وافتح سجل الإصدارات مجددًا.",
+    "installApple": "في Safari اختر مشاركة ← إضافة إلى الشاشة الرئيسية ← إضافة.",
+    "installAndroid": "في Chrome، افتح قائمة ⋮ واختر «تثبيت» أو «إضافة إلى الشاشة الرئيسية»، ثم اتبع التعليمات.",
+    "download": "تنزيل ملف HTML للعمل دون اتصال",
+    "browserUpdates": "يتحقق المتصفح من التحديثات عند كل فتح.",
+    "updates": "لتحديث التطبيق المثبّت، اختر «التحقق من التحديثات وتثبيتها». يسري التحديث عند فتح التطبيق مجددًا.",
+    "downloadHelp": "احفظ الإصدار الحالي كملف HTML للاستخدام دون اتصال. لا يؤدي التنزيل إلى تحديث التطبيق المثبّت. نزّل الملف مجددًا بعد التحديث.",
+    "fixedVersion": "لا يتحدّث ملف HTML تلقائيًا حتى عند الاتصال بالإنترنت. نزّله مرة أخرى للحصول على إصدار أحدث.",
+    "author": "يُشبه نطق TaiOne اسم تايوان. إذا أعجبتك هذه الأدوات الصغيرة، فأتمنى أن تحبّ تايوان أكثر قليلًا أيضًا.",
+    "feedback": "الإبلاغ عن مشكلة / اقتراح / أمنية",
+    "otherApps": "تطبيقات TaiOne الأخرى ↗",
+    "checkUpdate": "التحقق من التحديثات وتثبيتها",
+    "checking": "جارٍ التحقّق…",
+    "latest": "لديك أحدث إصدار.",
+    "updated": "سيُطبَّق التحديث عند فتح التطبيق في المرة القادمة.",
+    "updateFailed": "تعذّر التحديث. تحقّق من الاتصال وحاول مجددًا."
+  },
+  "hi": {
+    "name": "हिन्दी",
+    "appTitle": "ऑटो इको",
+    "pageTitle": "ऑटो इको — हैंड्स-फ़्री वॉइस रिपीटर",
+    "language": "भाषा",
+    "help": "सहायता",
+    "close": "बंद करें",
+    "auto": "स्वचालित",
+    "clearClip": "क्लिप हटाएँ",
+    "startBtn": "शुरू करें",
+    "stopBtn": "रोकें",
+    "replayBtn": "दोहराएँ",
+    "stopReplayBtn": "रोकें",
+    "shareApp": "यह टूल शेयर करें",
+    "shareCopied": "लिंक कॉपी हुआ",
+    "shareFailed": "कॉपी नहीं हो सका",
+    "clipCleared": "क्लिप मेमोरी से हट गई",
+    "thresholdLabel": "ट्रिगर सीमा",
+    "tuneLabel": "सेटिंग्स",
+    "settingsTitle": "डेक सेटिंग्स",
+    "silenceLabel": "इको से पहले विराम",
+    "speedLabel": "इको गति",
+    "cooldownLabel": "इको बाद विराम",
+    "maxClipLabel": "अधिकतम समय",
+    "echoCancelLabel": "इको रद्दीकरण",
+    "resetSettings": "रीसेट करें",
+    "settingsReset": "सेटिंग्स रीसेट हुईं",
+    "reloadPage": "रीलोड",
+    "fatalError": "कोई अनपेक्षित त्रुटि हुई।",
+    "guardOff": "माइक बंद",
+    "guardArmed": "VAD चालू",
+    "guardRec": "रिकॉर्डिंग",
+    "guardEcho": "माइक म्यूट · इको",
+    "guardCool": "कूलडाउन",
+    "stateIdle": "तैयार",
+    "stateArmed": "सुन रहा है",
+    "stateRecording": "रिकॉर्ड हो रहा…",
+    "stateHolding": "विराम {s}से…",
+    "statePlaying": "चल रहा है",
+    "stateCooldown": "प्रतीक्षा…",
+    "stateError": "माइक अनुपलब्ध",
+    "hintIdle": "शुरू करें दबाएँ और स्वाभाविक रूप से बोलें।",
+    "hintArmed": "रिकॉर्डिंग के लिए रेखा से ऊपर बोलें।",
+    "hintRecording": "तुरंत सुनने के लिए थोड़ा रुकें।",
+    "hintPlaying": "फ़ीडबैक रोकने हेतु पहचान बंद है।",
+    "hintCooldown": "छोटे विराम बाद सुनना जारी होगा।",
+    "hintClipReady": "फिर सुनने को दोहराएँ या शुरू दबाएँ।",
+    "hintErrInsecure": "माइक के लिए HTTPS या localhost चाहिए।",
+    "hintErrDenied": "माइक की अनुमति नहीं मिली।",
+    "hintErrUnsupported": "यह ब्राउज़र रिकॉर्डिंग समर्थित नहीं करता।",
+    "hintErrPlayback": "आवाज़ के लिए एक बार दोहराएँ दबाएँ।",
+    "hintErrShort": "बहुत छोटा — शोर मानकर छोड़ा गया।",
+    "guideTitle": "यह कैसे काम करता है",
+    "guideStep1": "**हैंड्स-फ़्री:** **शुरू करें** दबाएँ और बोलें। **सीमा रेखा** पार होते ही रिकॉर्डिंग और **1.0 से विराम** के बाद स्वतः प्लेबैक।",
+    "guideStep2": "**फ़ीडबैक सुरक्षा:** चलते समय पहचान **पूरी तरह बंद** रहती है, फिर **400ms कूलडाउन**। **हेडफ़ोन** बेहतर हैं।",
+    "guideStep3": "**गोपनीयता:** मेमोरी में केवल **एक क्लिप**, **न सेव, न अपलोड**। iPhone साइलेंट मोड आवाज़ रोक सकता है।",
+    "guideKeys": "**शॉर्टकट:** Space शुरू/रोकें, R दोहराएँ, Esc बंद, **Ctrl+S / ⌘S** ऑफ़लाइन HTML।",
+    "pastTitle": "संस्करण इतिहास",
+    "pastCurrent": "मौजूदा संस्करण",
+    "pastHint": "अलग सेटिंग वाला पुराना संस्करण नए टैब में खोलें या HTML फ़ाइल डाउनलोड करें। यह अपने आप अपडेट नहीं होगा और मौजूदा संस्करण नहीं बदलेगा।",
+    "openPast": "खोलें",
+    "savePast": "डाउनलोड करें",
+    "pastAll": "सभी संस्करण दिखाएँ",
+    "pastLoading": "लोड हो रहा है…",
+    "pastEmpty": "कोई पुराना संस्करण उपलब्ध नहीं है।",
+    "pastUnavailable": "इंटरनेट कनेक्शन जाँचें और इतिहास फिर से खोलें।",
+    "installApple": "Safari में शेयर करें → होम स्क्रीन पर जोड़ें → जोड़ें पर टैप करें।",
+    "installAndroid": "Chrome में ⋮ मेन्यू खोलें, इंस्टॉल करें या होम स्क्रीन पर जोड़ें चुनें और निर्देशों का पालन करें।",
+    "download": "ऑफ़लाइन इस्तेमाल के लिए HTML डाउनलोड करें",
+    "browserUpdates": "ब्राउज़र हर बार खोलने पर अपडेट जाँचता है।",
+    "updates": "इंस्टॉल किए गए ऐप को अपडेट करने के लिए “अपडेट देखें और इंस्टॉल करें” चुनें। अगली बार खोलने पर नया संस्करण चलेगा।",
+    "downloadHelp": "मौजूदा संस्करण को ऑफ़लाइन HTML फ़ाइल में सहेजें। डाउनलोड से इंस्टॉल किया गया ऐप अपडेट नहीं होगा। अपडेट के बाद फ़ाइल फिर डाउनलोड करें।",
+    "fixedVersion": "इंटरनेट से जुड़े होने पर भी HTML फ़ाइल अपने आप अपडेट नहीं होती। नए संस्करण के लिए इसे दोबारा डाउनलोड करें।",
+    "author": "TaiOne सुनने में ताइवान जैसा लगता है। उम्मीद है कि अगर आपको ये छोटे-छोटे टूल पसंद आएँ, तो ताइवान भी थोड़ा और प्यारा लगेगा।",
+    "feedback": "समस्या रिपोर्ट / सुझाव / नए ऐप का अनुरोध",
+    "otherApps": "TaiOne के अन्य ऐप ↗",
+    "checkUpdate": "अपडेट देखें और इंस्टॉल करें",
+    "checking": "जाँच जारी है…",
+    "latest": "आपके पास नवीनतम संस्करण है।",
+    "updated": "अगली बार ऐप खोलने पर नया संस्करण लागू होगा।",
+    "updateFailed": "अपडेट नहीं हुआ। कनेक्शन जाँचकर फिर प्रयास करें।"
+  },
+  "bn": {
+    "name": "বাংলা",
+    "appTitle": "অটো ইকো",
+    "pageTitle": "অটো ইকো — হ্যান্ডস-ফ্রি ভয়েস রিপিটার",
+    "language": "ভাষা",
+    "help": "সহায়তা",
+    "close": "বন্ধ করুন",
+    "auto": "স্বয়ংক্রিয়",
+    "clearClip": "ক্লিপ মুছুন",
+    "startBtn": "শুরু",
+    "stopBtn": "থামান",
+    "replayBtn": "আবার শুনুন",
+    "stopReplayBtn": "থামান",
+    "shareApp": "টুলটি শেয়ার করুন",
+    "shareCopied": "লিঙ্ক কপি হয়েছে",
+    "shareFailed": "কপি করা যায়নি",
+    "clipCleared": "মেমরি থেকে মুছে ফেলা হয়েছে",
+    "thresholdLabel": "ট্রিগার সীমা",
+    "tuneLabel": "সেটিংস",
+    "settingsTitle": "ডেক সেটিংস",
+    "silenceLabel": "ইকোর আগে বিরতি",
+    "speedLabel": "প্লেব্যাক গতি",
+    "cooldownLabel": "কুলডাউন সময়",
+    "maxClipLabel": "সর্বোচ্চ দৈর্ঘ্য",
+    "echoCancelLabel": "ইকো বাতিলকরণ",
+    "resetSettings": "রিসেট",
+    "settingsReset": "সেটিংস রিসেট হয়েছে",
+    "reloadPage": "রিলোড",
+    "fatalError": "অপ্রত্যাশিত ত্রুটি ঘটেছে।",
+    "guardOff": "মাইক বন্ধ",
+    "guardArmed": "VAD চালু",
+    "guardRec": "রেকর্ডিং",
+    "guardEcho": "মাইক বন্ধ · ইকো",
+    "guardCool": "বিরতি",
+    "stateIdle": "প্রস্তুত",
+    "stateArmed": "শুনছে",
+    "stateRecording": "রেকর্ড হচ্ছে…",
+    "stateHolding": "বিরতি {s}সে…",
+    "statePlaying": "চলছে",
+    "stateCooldown": "অপেক্ষা…",
+    "stateError": "মাইক নেই",
+    "hintIdle": "শুরু চাপুন এবং স্বাভাবিকভাবে বলুন।",
+    "hintArmed": "রেকর্ডের জন্য রেখার উপরে বলুন।",
+    "hintRecording": "সাথে সাথে শুনতে একটু থামুন।",
+    "hintPlaying": "ফিডব্যাক এড়াতে শনাক্তকরণ বন্ধ।",
+    "hintCooldown": "অল্প বিরতিতে আবার শুনতে শুরু করবে।",
+    "hintClipReady": "আবার শুনুন বা লুপ শুরু করুন।",
+    "hintErrInsecure": "মাইকের জন্য HTTPS বা localhost দরকার।",
+    "hintErrDenied": "মাইক অনুমতি দেওয়া হয়নি।",
+    "hintErrUnsupported": "ব্রাউজার রেকর্ডিং সমর্থন করে না।",
+    "hintErrPlayback": "শব্দ চালু করতে একবার আবার শুনুন চাপুন।",
+    "hintErrShort": "খুব ছোট — শব্দ হিসেবে বাদ।",
+    "guideTitle": "কীভাবে কাজ করে",
+    "guideStep1": "**হ্যান্ডস-ফ্রি:** **শুরু** চেপে বলুন। **সীমারেখার** উপরে রেকর্ড হয় এবং **১.০ সে বিরতি** পর নিজেই শোনায়।",
+    "guideStep2": "**সুরক্ষা:** চলার সময় শনাক্তকরণ **বন্ধ** থাকে ও পরে **৪০০ms বিরতি** থাকে। **হেডফোন** ভালো।",
+    "guideStep3": "**গোপনীয়তা:** মেমরিতে শুধু **একটি ক্লিপ**, **কোনো সংরক্ষণ বা আপলোড নেই**। iPhone সাইলেন্ট মোডে শব্দ বন্ধ হতে পারে।",
+    "guideKeys": "**শর্টকাট:** Space শুরু/থামুন, R আবার শুনুন, Esc বন্ধ, **Ctrl+S / ⌘S** অফলাইন HTML।",
+    "pastTitle": "সংস্করণের ইতিহাস",
+    "pastCurrent": "বর্তমান সংস্করণ",
+    "pastHint": "আলাদা সেটিংসসহ পুরোনো সংস্করণ নতুন ট্যাবে খুলুন বা HTML ফাইল ডাউনলোড করুন। এটি নিজে থেকে আপডেট হবে না এবং বর্তমান সংস্করণ বদলাবে না।",
+    "openPast": "খুলুন",
+    "savePast": "ডাউনলোড",
+    "pastAll": "সব সংস্করণ দেখুন",
+    "pastLoading": "লোড হচ্ছে…",
+    "pastEmpty": "কোনো পুরোনো সংস্করণ নেই।",
+    "pastUnavailable": "ইন্টারনেট সংযোগ দেখে আবার ইতিহাস খুলুন।",
+    "installApple": "Safari-তে শেয়ার → হোম স্ক্রিনে যোগ করুন → যোগ করুন চাপুন।",
+    "installAndroid": "Chrome-এ ⋮ মেনু খুলুন, ইনস্টল করুন বা হোম স্ক্রিনে যোগ করুন বেছে নিন এবং নির্দেশনা অনুসরণ করুন।",
+    "download": "অফলাইনে ব্যবহারের জন্য HTML ডাউনলোড করুন",
+    "browserUpdates": "ব্রাউজার প্রতিবার খোলার সময় আপডেট খোঁজে।",
+    "updates": "ইনস্টল করা অ্যাপ আপডেট করতে “আপডেট খুঁজুন ও ইনস্টল করুন” বেছে নিন। পরের বার খুললে নতুন সংস্করণ চালু হবে।",
+    "downloadHelp": "বর্তমান সংস্করণ অফলাইন HTML ফাইল হিসেবে রাখুন। ডাউনলোড করলে ইনস্টল করা অ্যাপ আপডেট হয় না। আপডেটের পর আবার ডাউনলোড করুন।",
+    "fixedVersion": "ইন্টারনেট সংযোগ থাকলেও HTML ফাইল নিজে থেকে আপডেট হয় না। নতুন সংস্করণের জন্য আবার ডাউনলোড করুন।",
+    "author": "TaiOne নামটি শুনতে তাইওয়ানের মতো। আশা করি এই ছোট ছোট টুলগুলো আপনার ভালো লাগলে তাইওয়ানকেও আরেকটু বেশি ভালো লাগবে।",
+    "feedback": "সমস্যা জানান / পরামর্শ / নতুন অ্যাপের অনুরোধ",
+    "otherApps": "TaiOne-এর অন্যান্য অ্যাপ ↗",
+    "checkUpdate": "আপডেট খুঁজুন ও ইনস্টল করুন",
+    "checking": "যাচাই চলছে…",
+    "latest": "আপনার কাছে সর্বশেষ সংস্করণ আছে।",
+    "updated": "পরের বার অ্যাপ খুললে নতুন সংস্করণ চালু হবে।",
+    "updateFailed": "আপডেট হয়নি। সংযোগ দেখে আবার চেষ্টা করুন।"
+  },
+  "id": {
+    "name": "Bahasa Indonesia",
+    "appTitle": "Gema Otomatis",
+    "pageTitle": "Gema Otomatis — Pengulang Suara Bebas Tangan",
+    "language": "Bahasa",
+    "help": "Bantuan",
+    "close": "Tutup",
+    "auto": "Otomatis",
+    "clearClip": "Hapus klip",
+    "startBtn": "Mulai",
+    "stopBtn": "Berhenti",
+    "replayBtn": "Putar ulang",
+    "stopReplayBtn": "Berhenti",
+    "shareApp": "Bagikan alat ini",
+    "shareCopied": "Tautan disalin",
+    "shareFailed": "Gagal menyalin",
+    "clipCleared": "Klip dihapus dari memori",
+    "thresholdLabel": "Ambang pemicu",
+    "tuneLabel": "Pengaturan",
+    "settingsTitle": "Pengaturan dek",
+    "silenceLabel": "Jeda sebelum gema",
+    "speedLabel": "Kecepatan gema",
+    "cooldownLabel": "Jeda dingin",
+    "maxClipLabel": "Durasi maks.",
+    "echoCancelLabel": "Peredam gema",
+    "resetSettings": "Atur ulang",
+    "settingsReset": "Pengaturan direset",
+    "reloadPage": "Muat ulang",
+    "fatalError": "Terjadi kesalahan tak terduga.",
+    "guardOff": "MIK MATI",
+    "guardArmed": "VAD AKTIF",
+    "guardRec": "MEREKAM",
+    "guardEcho": "MIK BISU · GEMA",
+    "guardCool": "JEDA",
+    "stateIdle": "Siap",
+    "stateArmed": "Mendengarkan",
+    "stateRecording": "Merekam…",
+    "stateHolding": "Jeda {s}d…",
+    "statePlaying": "Memutar",
+    "stateCooldown": "Menunggu…",
+    "stateError": "Mik tidak tersedia",
+    "hintIdle": "Ketuk Mulai lalu bicara dengan wajar.",
+    "hintArmed": "Bicara di atas garis untuk merekam.",
+    "hintRecording": "Beri jeda sebentar untuk mendengar ulang.",
+    "hintPlaying": "Deteksi dijeda agar tidak umpan balik.",
+    "hintCooldown": "Jeda singkat sebelum mendengarkan lagi.",
+    "hintClipReady": "Putar ulang atau mulai loop lagi.",
+    "hintErrInsecure": "Mikrofon butuh HTTPS atau localhost.",
+    "hintErrDenied": "Izin mikrofon ditolak.",
+    "hintErrUnsupported": "Browser tidak mendukung rekaman.",
+    "hintErrPlayback": "Ketuk Putar ulang sekali untuk membuka suara.",
+    "hintErrShort": "Terlalu pendek — diabaikan.",
+    "guideTitle": "Cara kerja",
+    "guideStep1": "**Bebas tangan:** Ketuk **Mulai** dan bicara. Merekam di atas **garis ambang** lalu memutar setelah **jeda 1,0 dtk**.",
+    "guideStep2": "**Anti umpan balik:** Saat memutar, deteksi **dimatikan** lalu diberi **jeda 400 ms**. Disarankan pakai **headphone**.",
+    "guideStep3": "**Privasi:** Hanya **satu klip di memori**, **tanpa simpan atau unggah**. Mode hening iPhone dapat menjeda suara.",
+    "guideKeys": "**Pintasan:** Spasi mulai/henti, R putar ulang, Esc tutup, **Ctrl+S / ⌘S** HTML luring.",
+    "pastTitle": "Riwayat versi",
+    "pastCurrent": "Versi saat ini",
+    "pastHint": "Buka versi tetap di tab baru dengan pengaturan terpisah atau unduh file HTML. Versi saat ini tidak berubah.",
+    "openPast": "Buka",
+    "savePast": "Unduh",
+    "pastAll": "Tampilkan semua versi",
+    "pastLoading": "Memuat…",
+    "pastEmpty": "Belum ada versi sebelumnya.",
+    "pastUnavailable": "Periksa koneksi internet dan buka kembali riwayat versi.",
+    "installApple": "Di Safari, ketuk Bagikan → Tambah ke Layar Utama → Tambah.",
+    "installAndroid": "Di Chrome, buka menu ⋮, pilih Instal atau Tambahkan ke layar utama, lalu ikuti petunjuknya.",
+    "download": "Unduh HTML untuk penggunaan offline",
+    "browserUpdates": "Browser memeriksa pembaruan setiap kali dibuka.",
+    "updates": "Untuk memperbarui aplikasi terinstal, pilih “Periksa dan instal pembaruan”. Versi baru berlaku saat aplikasi dibuka kembali.",
+    "downloadHelp": "Simpan versi saat ini sebagai HTML luring. Unduhan tidak memperbarui aplikasi terinstal. Unduh kembali setelah memperbarui aplikasi.",
+    "fixedVersion": "File HTML tidak diperbarui otomatis meskipun terhubung ke internet. Unduh lagi untuk mendapatkan versi yang lebih baru.",
+    "author": "TaiOne terdengar seperti Taiwan. Jika Anda menyukai alat-alat kecil ini, semoga Anda juga makin menyukai Taiwan.",
+    "feedback": "Laporkan masalah / saran / ide aplikasi",
+    "otherApps": "Aplikasi TaiOne lainnya ↗",
+    "checkUpdate": "Periksa dan instal pembaruan",
+    "checking": "Memeriksa…",
+    "latest": "Versi sudah terbaru.",
+    "updated": "Pembaruan akan diterapkan saat aplikasi dibuka kembali.",
+    "updateFailed": "Pembaruan gagal. Periksa koneksi dan coba lagi."
+  },
+  "vi": {
+    "name": "Tiếng Việt",
+    "appTitle": "Nhắc lại tự động",
+    "pageTitle": "Nhắc lại tự động — Lặp giọng nói rảnh tay",
+    "language": "Ngôn ngữ",
+    "help": "Hướng dẫn",
+    "close": "Đóng",
+    "auto": "Tự động",
+    "clearClip": "Xóa đoạn ghi",
+    "startBtn": "Bắt đầu",
+    "stopBtn": "Dừng",
+    "replayBtn": "Nghe lại",
+    "stopReplayBtn": "Dừng",
+    "shareApp": "Chia sẻ công cụ",
+    "shareCopied": "Đã sao chép liên kết",
+    "shareFailed": "Không thể sao chép",
+    "clipCleared": "Đã xóa khỏi bộ nhớ",
+    "thresholdLabel": "Ngưỡng kích hoạt",
+    "tuneLabel": "Cài đặt",
+    "settingsTitle": "Cài đặt máy",
+    "silenceLabel": "Ngắt trước khi phát",
+    "speedLabel": "Tốc độ phát lại",
+    "cooldownLabel": "Thời gian chờ sau phát",
+    "maxClipLabel": "Độ dài tối đa",
+    "echoCancelLabel": "Khử vọng",
+    "resetSettings": "Đặt lại",
+    "settingsReset": "Đã khôi phục mặc định",
+    "reloadPage": "Tải lại",
+    "fatalError": "Đã xảy ra lỗi không mong muốn.",
+    "guardOff": "MIC TẮT",
+    "guardArmed": "VAD BẬT",
+    "guardRec": "ĐANG GHI",
+    "guardEcho": "KHÓA MIC · PHÁT",
+    "guardCool": "TẠM NGHỈ",
+    "stateIdle": "Sẵn sàng",
+    "stateArmed": "Đang nghe",
+    "stateRecording": "Đang ghi…",
+    "stateHolding": "Ngắt {s}g…",
+    "statePlaying": "Đang phát lại",
+    "stateCooldown": "Tạm nghỉ…",
+    "stateError": "Không có micro",
+    "hintIdle": "Chạm Bắt đầu rồi nói tự nhiên.",
+    "hintArmed": "Nói vượt đường ngưỡng để tự ghi.",
+    "hintRecording": "Ngừng một nhịp để nghe lại ngay.",
+    "hintPlaying": "Tạm tắt phát hiện để tránh hú rít.",
+    "hintCooldown": "Nghỉ ngắn trước khi nghe tiếp.",
+    "hintClipReady": "Chạm Nghe lại hoặc Bắt đầu để lặp.",
+    "hintErrInsecure": "Micro cần HTTPS hoặc localhost.",
+    "hintErrDenied": "Quyền micro bị từ chối.",
+    "hintErrUnsupported": "Trình duyệt không hỗ trợ ghi âm.",
+    "hintErrPlayback": "Chạm Nghe lại một lần để bật tiếng.",
+    "hintErrShort": "Quá ngắn — bỏ qua nhiễu nền.",
+    "guideTitle": "Cách hoạt động",
+    "guideStep1": "**Rảnh tay:** Chạm **Bắt đầu** và nói. Tự ghi khi vượt **đường ngưỡng** và phát lại sau **1,0 giây ngắt**.",
+    "guideStep2": "**Chống hú:** Khi phát lại, bộ dò **tắt hoàn toàn** kèm **400ms chờ**. Nên dùng **tai nghe**.",
+    "guideStep3": "**Riêng tư:** Chỉ giữ **một câu trong RAM**, **không lưu, không tải lên**. Chế độ im lặng iPhone có thể dừng âm thanh.",
+    "guideKeys": "**Phím tắt:** Space bắt đầu/dừng, R nghe lại, Esc đóng, **Ctrl+S / ⌘S** lưu HTML ngoại tuyến.",
+    "pastTitle": "Lịch sử phiên bản",
+    "pastCurrent": "Phiên bản hiện tại",
+    "pastHint": "Mở phiên bản cố định trong thẻ mới với cài đặt riêng hoặc tải tệp HTML. Phiên bản hiện tại không thay đổi.",
+    "openPast": "Mở",
+    "savePast": "Tải xuống",
+    "pastAll": "Hiện tất cả phiên bản",
+    "pastLoading": "Đang tải…",
+    "pastEmpty": "Chưa có phiên bản cũ.",
+    "pastUnavailable": "Kiểm tra kết nối rồi mở lại lịch sử phiên bản.",
+    "installApple": "Trong Safari, chạm Chia sẻ → Thêm vào MH chính → Thêm.",
+    "installAndroid": "Trong Chrome, mở trình đơn ⋮, chọn Cài đặt hoặc Thêm vào màn hình chính rồi làm theo hướng dẫn.",
+    "download": "Tải tệp HTML dùng ngoại tuyến",
+    "browserUpdates": "Trình duyệt kiểm tra cập nhật mỗi khi mở.",
+    "updates": "Để cập nhật ứng dụng đã cài, chọn “Kiểm tra và cài đặt bản cập nhật”. Phiên bản mới có hiệu lực vào lần mở tiếp theo.",
+    "downloadHelp": "Lưu phiên bản hiện tại dưới dạng HTML ngoại tuyến. Việc tải xuống không cập nhật ứng dụng đã cài. Hãy tải lại tệp sau khi cập nhật.",
+    "fixedVersion": "Tệp HTML không tự cập nhật ngay cả khi có mạng. Hãy tải lại để dùng phiên bản mới hơn.",
+    "author": "TaiOne nghe gần giống Taiwan, tên tiếng Anh của Đài Loan. Nếu bạn thích những công cụ nhỏ này, hy vọng bạn cũng sẽ yêu Đài Loan thêm một chút.",
+    "feedback": "Báo lỗi / góp ý / đề xuất ứng dụng",
+    "otherApps": "Ứng dụng khác của TaiOne ↗",
+    "checkUpdate": "Kiểm tra và cài đặt bản cập nhật",
+    "checking": "Đang kiểm tra…",
+    "latest": "Bạn đang dùng phiên bản mới nhất.",
+    "updated": "Bản cập nhật sẽ có hiệu lực khi mở ứng dụng lần tới.",
+    "updateFailed": "Không thể cập nhật. Hãy kiểm tra kết nối và thử lại."
+  },
+  "th": {
+    "name": "ไทย",
+    "appTitle": "เครื่องทวนเสียงอัตโนมัติ",
+    "pageTitle": "เครื่องทวนเสียงอัตโนมัติ — ฝึกพูดแบบแฮนด์ฟรี",
+    "language": "ภาษา",
+    "help": "วิธีใช้",
+    "close": "ปิด",
+    "auto": "อัตโนมัติ",
+    "clearClip": "ล้างเสียง",
+    "startBtn": "เริ่มฟัง",
+    "stopBtn": "หยุด",
+    "replayBtn": "เล่นซ้ำ",
+    "stopReplayBtn": "หยุด",
+    "shareApp": "แชร์เครื่องมือนี้",
+    "shareCopied": "คัดลอกลิงก์แล้ว",
+    "shareFailed": "คัดลอกไม่สำเร็จ",
+    "clipCleared": "ล้างเสียงจากหน่วยความจำแล้ว",
+    "thresholdLabel": "ระดับเริ่มอัด",
+    "tuneLabel": "ตั้งค่า",
+    "settingsTitle": "ตั้งค่าเครื่องทวนเสียง",
+    "silenceLabel": "เว้นเงียบก่อนทวน",
+    "speedLabel": "ความเร็วเสียงทวน",
+    "cooldownLabel": "ช่วงพักหลังเล่น",
+    "maxClipLabel": "ความยาวสูงสุด",
+    "echoCancelLabel": "ลดเสียงสะท้อน",
+    "resetSettings": "รีเซ็ต",
+    "settingsReset": "คืนค่าเริ่มต้นแล้ว",
+    "reloadPage": "โหลดใหม่",
+    "fatalError": "เกิดข้อผิดพลาดที่ไม่คาดคิด",
+    "guardOff": "ปิดไมค์",
+    "guardArmed": "VAD เปิด",
+    "guardRec": "กำลังอัด",
+    "guardEcho": "ล็อกไมค์ · เล่น",
+    "guardCool": "ช่วงพัก",
+    "stateIdle": "พร้อมใช้",
+    "stateArmed": "กำลังฟัง",
+    "stateRecording": "กำลังอัด…",
+    "stateHolding": "เงียบ {s}วิ…",
+    "statePlaying": "กำลังเล่น",
+    "stateCooldown": "ช่วงพัก…",
+    "stateError": "ใช้ไมค์ไม่ได้",
+    "hintIdle": "แตะเริ่มฟังแล้วพูดตามธรรมชาติ",
+    "hintArmed": "พูดให้ดังกว่าเส้นประเพื่ออัดอัตโนมัติ",
+    "hintRecording": "หยุดเว้นจังหวะเพื่อให้เครื่องทวนเสียงทันที",
+    "hintPlaying": "ปิดตัวตรวจจับชั่วคราวกันเสียงหอน",
+    "hintCooldown": "พักสั้น ๆ ก่อนกลับมาฟังต่อ",
+    "hintClipReady": "แตะเล่นซ้ำหรือเริ่มใหม่เพื่อวนต่อ",
+    "hintErrInsecure": "ไมโครโฟนต้องใช้ HTTPS หรือ localhost",
+    "hintErrDenied": "ไม่ได้รับอนุญาตให้ใช้ไมโครโฟน",
+    "hintErrUnsupported": "เบราว์เซอร์นี้ไม่รองรับการอัดเสียง",
+    "hintErrPlayback": "แตะเล่นซ้ำหนึ่งครั้งเพื่อเปิดเสียง",
+    "hintErrShort": "สั้นเกินไป — ข้ามเสียงรบกวน",
+    "guideTitle": "วิธีทำงาน",
+    "guideStep1": "**แฮนด์ฟรี:** แตะ**เริ่มฟัง**แล้วพูด อัดอัตโนมัติเมื่อดังเกิน**เส้นระดับ** และเล่นซ้ำหลัง**เงียบ 1.0 วินาที**",
+    "guideStep2": "**กันเสียงหอน:** ระหว่างเล่นจะ**ปิดตัวตรวจจับ**และเว้น**ช่วงพัก 400ms** แนะนำให้ใส่**หูฟัง**",
+    "guideStep3": "**ส่วนตัว:** เก็บ**เพียงประโยคเดียวในแรม** **ไม่บันทึกไม่อัปโหลด** โหมดเงียบของ iPhone อาจหยุดเสียงได้",
+    "guideKeys": "**คีย์ลัด:** Space เริ่ม/หยุด, R เล่นซ้ำ, Esc ปิด, **Ctrl+S / ⌘S** บันทึก HTML ออฟไลน์",
+    "pastTitle": "ประวัติเวอร์ชัน",
+    "pastCurrent": "เวอร์ชันปัจจุบัน",
+    "pastHint": "เปิดเวอร์ชันเก่าที่ไม่อัปเดตอัตโนมัติในแท็บใหม่โดยแยกการตั้งค่า หรือดาวน์โหลดไฟล์ HTML เวอร์ชันปัจจุบันจะไม่เปลี่ยนแปลง",
+    "openPast": "เปิด",
+    "savePast": "ดาวน์โหลด",
+    "pastAll": "แสดงทุกเวอร์ชัน",
+    "pastLoading": "กำลังโหลด…",
+    "pastEmpty": "ไม่มีเวอร์ชันเก่าให้ใช้",
+    "pastUnavailable": "ตรวจสอบการเชื่อมต่อแล้วเปิดประวัติเวอร์ชันอีกครั้ง",
+    "installApple": "ใน Safari แตะแชร์ → เพิ่มไปยังหน้าจอโฮม → เพิ่ม",
+    "installAndroid": "ใน Chrome ให้เปิดเมนู ⋮ เลือกติดตั้งหรือเพิ่มลงในหน้าจอหลัก แล้วทำตามคำแนะนำ",
+    "download": "ดาวน์โหลด HTML สำหรับใช้ออฟไลน์",
+    "browserUpdates": "เบราว์เซอร์จะตรวจสอบการอัปเดตทุกครั้งที่เปิด",
+    "updates": "หากต้องการอัปเดตแอปที่ติดตั้ง ให้เลือก “ตรวจสอบและติดตั้งการอัปเดต” เวอร์ชันใหม่จะมีผลเมื่อเปิดครั้งถัดไป",
+    "downloadHelp": "บันทึกเวอร์ชันปัจจุบันเป็นไฟล์ HTML ออฟไลน์ การดาวน์โหลดจะไม่อัปเดตแอปที่ติดตั้ง โปรดดาวน์โหลดไฟล์อีกครั้งหลังอัปเดต",
+    "fixedVersion": "ไฟล์ HTML จะไม่อัปเดตอัตโนมัติแม้จะเชื่อมต่ออินเทอร์เน็ต หากต้องการเวอร์ชันใหม่ ให้ดาวน์โหลดอีกครั้ง",
+    "author": "TaiOne ออกเสียงคล้ายกับคำว่าไต้หวัน ถ้าคุณชอบเครื่องมือเล็ก ๆ เหล่านี้ ก็หวังว่าคุณจะชอบไต้หวันมากขึ้นอีกนิดด้วย",
+    "feedback": "แจ้งปัญหา / ข้อเสนอแนะ / ขอแอปใหม่",
+    "otherApps": "แอปอื่นของ TaiOne ↗",
+    "checkUpdate": "ตรวจสอบและติดตั้งการอัปเดต",
+    "checking": "กำลังตรวจสอบ…",
+    "latest": "คุณใช้เวอร์ชันล่าสุดแล้ว",
+    "updated": "เวอร์ชันใหม่จะมีผลเมื่อเปิดแอปครั้งถัดไป",
+    "updateFailed": "อัปเดตไม่สำเร็จ โปรดตรวจสอบการเชื่อมต่อแล้วลองอีกครั้ง"
+  }
+};
+
+function matchLanguage(tag) {
+  if (!tag) return;
+  const [base, ...parts] = tag.toLowerCase().replaceAll('_', '-').split('-');
+  if (base === 'zh') {
+    if (parts.includes('hant')) return 'zh-TW';
+    if (parts.includes('hans')) return 'zh-CN';
+    return parts.some(part => ['tw', 'hk', 'mo'].includes(part)) ? 'zh-TW' : 'zh-CN';
+  }
+  if (Object.hasOwn(messages, base)) return base;
+}
+
+function detectLanguage(preferences, language) {
+  const primary = preferences?.[0] || language;
+  return matchLanguage(primary) || 'en';
+}
+
+if (typeof module !== 'undefined') module.exports = { messages, matchLanguage, detectLanguage };
+</script>
+<script>
+'use strict';
+
+// =========================================================================
+// Pure helpers (exported for Node verification when module is defined)
+// =========================================================================
+
+const DEFAULT_SETTINGS = Object.freeze({
+  schemaVersion: 1,
+  thresholdDb: -36,
+  silenceSec: 1.0,
+  playbackRate: 1.0,
+  cooldownMs: 400,
+  maxClipSec: 25,
+  echoCancel: true
+});
+
+const DB_MIN = -60;
+const DB_MAX = 0;
+const PRE_TRIGGER_MS = 70;
+const MIN_SPEECH_MS = 220;
+const HYSTERESIS_DB = 3;
+const PLAYBACK_RATES = [0.75, 0.9, 1, 1.15, 1.25, 1.5];
+
+function clampNum(value, min, max, fallback) {
+  const n = Number(value);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.min(max, Math.max(min, n));
+}
+
+function sanitizeSettings(raw) {
+  if (!raw || typeof raw !== 'object') return { ...DEFAULT_SETTINGS };
+  const rate = Number(raw.playbackRate);
+  return {
+    schemaVersion: 1,
+    thresholdDb: Math.round(clampNum(raw.thresholdDb, -54, -16, DEFAULT_SETTINGS.thresholdDb)),
+    silenceSec: Math.round(clampNum(raw.silenceSec, 0.5, 2.5, DEFAULT_SETTINGS.silenceSec) * 10) / 10,
+    playbackRate: PLAYBACK_RATES.includes(rate) ? rate : DEFAULT_SETTINGS.playbackRate,
+    cooldownMs: Math.round(clampNum(raw.cooldownMs, 250, 800, DEFAULT_SETTINGS.cooldownMs) / 50) * 50,
+    maxClipSec: Math.round(clampNum(raw.maxClipSec, 15, 45, DEFAULT_SETTINGS.maxClipSec) / 5) * 5,
+    echoCancel: typeof raw.echoCancel === 'boolean' ? raw.echoCancel : DEFAULT_SETTINGS.echoCancel
+  };
+}
+
+function pickMimeType(ua = '', maxTouchPoints = 0, isSupported = null) {
+  const check = isSupported || (
+    typeof MediaRecorder !== 'undefined' && typeof MediaRecorder.isTypeSupported === 'function'
+      ? m => MediaRecorder.isTypeSupported(m)
+      : () => false
+  );
+  const isAppleMobile = /iP(hone|ad|od)/.test(ua) || (/Macintosh/.test(ua) && maxTouchPoints > 1);
+  const candidates = isAppleMobile
+    ? ['audio/mp4;codecs=mp4a.40.2', 'audio/mp4', 'audio/webm;codecs=opus', 'audio/webm']
+    : ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4;codecs=mp4a.40.2', 'audio/mp4', 'audio/ogg;codecs=opus'];
+  for (const mime of candidates) {
+    try {
+      if (check(mime)) return mime;
+    } catch {}
+  }
+  return '';
+}
+
+function shortMimeLabel(mime) {
+  if (!mime) return 'MEM';
+  if (/mp4|m4a/i.test(mime)) return 'MP4';
+  if (/webm/i.test(mime)) return 'WEBM';
+  if (/ogg/i.test(mime)) return 'OGG';
+  return 'MEM';
+}
+
+function vadAllowedForState(state) {
+  return state === 'armed' || state === 'recording';
+}
+
+function rmsToDb(rms) {
+  if (!Number.isFinite(rms) || rms <= 1e-5) return DB_MIN;
+  return Math.max(DB_MIN, Math.min(DB_MAX, 20 * Math.log10(rms)));
+}
+
+function dbToNorm(db) {
+  return Math.max(0, Math.min(1, (db - DB_MIN) / (DB_MAX - DB_MIN)));
+}
+
+if (typeof module !== 'undefined' && typeof document === 'undefined') {
+  module.exports = {
+    DEFAULT_SETTINGS,
+    sanitizeSettings,
+    pickMimeType,
+    shortMimeLabel,
+    vadAllowedForState,
+    rmsToDb,
+    dbToNorm
+  };
+}
+
+// =========================================================================
+// Browser application runtime
+// =========================================================================
+
+var autoEchoBusy = false; // Read by site.js canApplyUpdate()
+
+if (typeof document !== 'undefined') {
+  (() => {
+    const el = id => document.getElementById(id);
+    const LANG_KEY = 'auto-echo.language';
+    const PREFS_KEY = 'auto-echo.prefs.v1';
+
+    const languageEl = el('language');
+    const dialog = el('helpDialog');
+    const audioEl = el('echoPlayer');
+    const canvas = el('waveCanvas');
+    const ctx = canvas.getContext('2d');
+
+    const errorBanner = el('errorBanner');
+    const errorReset = el('errorReset');
+    const errorReload = el('errorReload');
+
+    const versionEl = el('version');
+    const appTitleEl = el('appTitle');
+    const clipCountEl = el('clipCount');
+    const timerEl = el('timer');
+    const guardBadge = el('guardBadge');
+    const guardText = el('guardText');
+    const clearClipBtn = el('clearClip');
+    const tapeWindow = el('tapeWindow');
+    const mimeLabel = el('mimeLabel');
+    const dbReadout = el('dbReadout');
+    const progressFill = el('progressFill');
+    const statusDot = el('statusDot');
+    const statusLabel = el('statusLabel');
+    const statusHint = el('statusHint');
+
+    const thresholdInput = el('threshold');
+    const thresholdVal = el('thresholdVal');
+    const deckParamsEl = el('deckParams');
+    const openSettingsBtn = el('openSettings');
+
+    const toggleBtn = el('toggleListen');
+    const toggleIcon = el('toggleIcon');
+    const toggleText = el('toggleText');
+    const replayBtn = el('replay');
+    const replayIcon = el('replayIcon');
+    const replayText = el('replayText');
+    const toastEl = el('toast');
+
+    const shareBtn = el('shareBtn');
+    const silenceInput = el('silenceSec');
+    const silenceVal = el('silenceVal');
+    const speedSelect = el('playbackRate');
+    const speedVal = el('speedVal');
+    const cooldownInput = el('cooldownMs');
+    const cooldownVal = el('cooldownVal');
+    const maxClipInput = el('maxClipSec');
+    const maxClipVal = el('maxClipVal');
+    const echoCancelCheck = el('echoCancel');
+    const resetSettingsBtn = el('resetSettings');
+
+    // Escape hatch for unexpected runtime errors
+    function showFatalBanner() {
+      if (errorBanner) errorBanner.hidden = false;
+    }
+    window.addEventListener('error', showFatalBanner);
+    window.addEventListener('unhandledrejection', showFatalBanner);
+    errorReset.onclick = () => {
+      try { localStorage.removeItem(PREFS_KEY); } catch {}
+      try { localStorage.removeItem(LANG_KEY); } catch {}
+      settings = { ...DEFAULT_SETTINGS };
+      syncSettingsUI();
+      errorBanner.hidden = true;
+      showToast(t().settingsReset);
+    };
+    errorReload.onclick = () => {
+      try { window.history.go(0); } catch {}
+    };
+
+    // Load language & preferences safely
+    let choice = null;
+    try { choice = matchLanguage(new URLSearchParams(location.search).get('lang')); } catch {}
+    if (!choice) {
+      try { choice = matchLanguage(localStorage.getItem(LANG_KEY)); } catch {}
+    }
+
+    function loadSettings() {
+      try {
+        const raw = localStorage.getItem(PREFS_KEY);
+        if (!raw) return { ...DEFAULT_SETTINGS };
+        return sanitizeSettings(JSON.parse(raw));
+      } catch {
+        return { ...DEFAULT_SETTINGS };
+      }
+    }
+
+    function saveSettings() {
+      try {
+        localStorage.setItem(PREFS_KEY, JSON.stringify(settings));
+      } catch {}
+    }
+
+    let settings = loadSettings();
+
+    // Header version badge: v001 · Beta by TaiOne (plain selectable text, non-clickable)
+    function renderVersionBadge() {
+      const ver = typeof RELEASE === 'string' ? RELEASE : 'v001';
+      versionEl.textContent = '';
+      versionEl.append(document.createTextNode(ver + ' · Beta '));
+      const byline = document.createElement('span');
+      byline.className = 'byline';
+      byline.textContent = 'by TaiOne';
+      versionEl.append(byline);
+    }
+    renderVersionBadge();
+
+    // Populate 18 languages selector
+    languageEl.add(new Option('', 'auto'));
+    for (const [code, entry] of Object.entries(messages)) {
+      languageEl.add(new Option(entry.name, code));
+    }
+
+    function currentLang() {
+      return choice || detectLanguage(navigator.languages, navigator.language);
+    }
+
+    function t() {
+      return messages[currentLang()] || messages.en;
+    }
+
+    // Safe **bold** rich-text DOM renderer (zero innerHTML)
+    function renderRichText(node, text) {
+      node.textContent = '';
+      const parts = String(text || '').split(/\*\*(.+?)\*\*/g);
+      for (let i = 0; i < parts.length; i++) {
+        if (!parts[i]) continue;
+        if (i % 2 === 1) {
+          const strong = document.createElement('strong');
+          strong.textContent = parts[i];
+          node.append(strong);
+        } else {
+          node.append(document.createTextNode(parts[i]));
+        }
+      }
+    }
+
+    function formatDb(db) {
+      if (!Number.isFinite(db) || db <= DB_MIN + 0.5) return '−∞ dB';
+      const rounded = Math.round(db);
+      return (rounded < 0 ? '−' + Math.abs(rounded) : String(rounded)) + ' dB';
+    }
+
+    function formatSec(sec) {
+      const s = Math.max(0, Number.isFinite(sec) ? sec : 0);
+      return s.toFixed(1).padStart(4, '0') + 's';
+    }
+
+    function translate() {
+      const code = currentLang();
+      const dict = messages[code] || messages.en;
+      document.documentElement.lang = code;
+      document.documentElement.dir = code === 'ar' ? 'rtl' : 'ltr';
+      document.title = dict.pageTitle;
+      appTitleEl.textContent = dict.appTitle;
+      languageEl.options[0].textContent = dict.auto;
+      languageEl.value = choice || 'auto';
+
+      languageEl.setAttribute('aria-label', dict.language);
+      el('help').setAttribute('aria-label', dict.help);
+      el('close').setAttribute('aria-label', dict.close);
+      clearClipBtn.setAttribute('aria-label', dict.clearClip);
+
+      for (const node of document.querySelectorAll('[data-text]')) {
+        const key = node.dataset.text;
+        const val = dict[key];
+        if (!val) continue;
+        if (key.startsWith('guide') && key !== 'guideTitle') {
+          renderRichText(node, val);
+        } else {
+          node.textContent = val;
+        }
+      }
+
+      const fb = el('feedback');
+      if (fb) {
+        const ver = typeof RELEASE === 'string' ? RELEASE : 'v001';
+        const params = new URLSearchParams({ app: 'auto-echo', v: ver, lang: code });
+        fb.setAttribute('href', 'https://peterkuo.github.io/webApps/feedback/?' + params.toString());
+      }
+
+      syncSettingsLabels();
+      updateUI();
+      drawWaveform();
+    }
+
+    languageEl.onchange = () => {
+      choice = matchLanguage(languageEl.value);
+      try {
+        if (choice) localStorage.setItem(LANG_KEY, choice);
+        else localStorage.removeItem(LANG_KEY);
+      } catch {}
+      if (location.protocol !== 'file:') {
+        try {
+          const url = new URL(location.href);
+          url.searchParams.delete('lang');
+          history.replaceState(null, '', url);
+        } catch {}
+      }
+      translate();
+    };
+
+    window.addEventListener('languagechange', () => {
+      if (!choice) translate();
+    });
+
+    // Toast feedback (fixed overlay, never shifts layout)
+    let toastTimer = null;
+    function showToast(msg) {
+      if (!toastEl) return;
+      toastEl.textContent = msg;
+      toastEl.dataset.show = 'true';
+      if (toastTimer) clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => {
+        toastEl.dataset.show = 'false';
+      }, 1800);
+    }
+
+    // SVG icon swap helper (no innerHTML)
+    function setSvgIcon(svg, shapes) {
+      while (svg.firstChild) svg.removeChild(svg.firstChild);
+      for (const [tag, attrs] of shapes) {
+        const node = document.createElementNS('http://www.w3.org/2000/svg', tag);
+        for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, v);
+        svg.append(node);
+      }
+    }
+
+    const MIC_SHAPES = [
+      ['rect', { x: '9', y: '3', width: '6', height: '11', rx: '3' }],
+      ['path', { d: 'M5 11a7 7 0 0 0 14 0' }],
+      ['line', { x1: '12', y1: '18', x2: '12', y2: '21' }],
+      ['line', { x1: '8.5', y1: '21', x2: '15.5', y2: '21' }]
+    ];
+    const STOP_SHAPES = [
+      ['rect', { x: '6', y: '6', width: '12', height: '12', rx: '2.5', fill: 'currentColor', stroke: 'none' }]
+    ];
+    const PLAY_SHAPES = [
+      ['polygon', { points: '8,5 19,12 8,19', fill: 'currentColor', stroke: 'none' }]
+    ];
+
+    // =====================================================================
+    // Audio + VAD State Machine
+    // States: 'idle' | 'armed' | 'recording' | 'playing' | 'cooldown' | 'error'
+    // =====================================================================
+    let state = 'idle';
+    let listening = false;          // Whether hands-free loop is active
+    let sessionSeq = 0;             // Prevents stale async getUserMedia races
+    let customHintKey = '';         // Contextual hint override (error/short/ready)
+    let holdRemainSec = 0;          // Countdown during silence hold
+
+    let stream = null;
+    let audioCtx = null;
+    let sourceNode = null;
+    let analyser = null;
+    let timeData = null;
+
+    let mediaRecorder = null;
+    let chunks = [];
+    let activeMime = '';
+    let discardNextStop = false;
+
+    let speechAboveSince = 0;       // Timestamp when RMS crossed threshold (attack)
+    let recordStartAt = 0;          // Timestamp when recording started
+    let lastLoudAt = 0;             // Last timestamp above (threshold - hysteresis)
+    let loudAccumMs = 0;            // Cumulative active energy time inside recording
+    let lastTickAt = 0;
+
+    let cooldownTimer = null;
+    let cooldownStartAt = 0;
+    let playbackWatchdog = null;
+    let rafId = null;
+
+    // Single pure-memory clip (zero disk storage, zero upload)
+    let clipUrl = null;
+    let clipDurationSec = 0;
+    let clipCount = 0;
+    let clipSamples = [];           // Downsampled waveform bars for echo playback
+    let recordingSamples = [];
+    let liveTrace = new Float32Array(120);
+    let liveWrite = 0;
+    let currentDb = DB_MIN;
+    let smoothedDb = DB_MIN;
+    let playProgress = 0;
+
+    function syncBusyFlag() {
+      autoEchoBusy = listening || state === 'playing' || state === 'cooldown' || state === 'recording' || Boolean(clipUrl);
+    }
+
+    function clearTimers() {
+      if (cooldownTimer) { clearTimeout(cooldownTimer); cooldownTimer = null; }
+      if (playbackWatchdog) { clearTimeout(playbackWatchdog); playbackWatchdog = null; }
+    }
+
+    function revokeClip() {
+      if (clipUrl) {
+        try { URL.revokeObjectURL(clipUrl); } catch {}
+        clipUrl = null;
+      }
+      clipDurationSec = 0;
+      clipSamples = [];
+      playProgress = 0;
+      audioEl.removeAttribute('src');
+      try { audioEl.load(); } catch {}
+    }
+
+    function stopRecorderQuietly() {
+      if (!mediaRecorder) return;
+      const rec = mediaRecorder;
+      mediaRecorder = null;
+      discardNextStop = true;
+      rec.ondataavailable = null;
+      rec.onstop = null;
+      rec.onerror = null;
+      if (rec.state !== 'inactive') {
+        try { rec.stop(); } catch {}
+      }
+      chunks = [];
+    }
+
+    function releaseStream() {
+      if (sourceNode) {
+        try { sourceNode.disconnect(); } catch {}
+        sourceNode = null;
+      }
+      analyser = null;
+      timeData = null;
+      if (stream) {
+        try {
+          for (const track of stream.getTracks()) {
+            track.onended = null;
+            track.stop();
+          }
+        } catch {}
+        stream = null;
+      }
+      if (audioCtx) {
+        const toClose = audioCtx;
+        audioCtx = null;
+        try { toClose.close().catch(() => {}); } catch {}
+      }
+    }
+
+    function stopLoop() {
+      if (rafId !== null) {
+        cancelAnimationFrame(rafId);
+        rafId = null;
+      }
+    }
+
+    function startLoop() {
+      if (rafId !== null) return;
+      lastTickAt = performance.now();
+      const step = now => {
+        rafId = null;
+        const dt = Math.min(100, Math.max(0, now - lastTickAt));
+        lastTickAt = now;
+        tick(now, dt);
+        if (listening || state === 'playing' || state === 'cooldown') {
+          rafId = requestAnimationFrame(step);
+        }
+      };
+      rafId = requestAnimationFrame(step);
+    }
+
+    function enterState(next, hintKey = '') {
+      state = next;
+      if (hintKey !== undefined) customHintKey = hintKey;
+      if (next !== 'recording') holdRemainSec = 0;
+      syncBusyFlag();
+      updateUI();
+    }
+
+    function updateUI() {
+      const dict = t();
+      const isEcho = state === 'playing';
+      const isCool = state === 'cooldown';
+      const isRec = state === 'recording';
+      const isArmed = state === 'armed';
+      const isErr = state === 'error';
+
+      tapeWindow.dataset.state = isRec ? 'recording' : isEcho ? 'playing' : isCool ? 'cooldown' : isArmed ? 'armed' : 'idle';
+      guardBadge.dataset.state = isRec ? 'recording' : isEcho ? 'playing' : isCool ? 'cooldown' : isArmed ? 'armed' : 'idle';
+      statusDot.dataset.state = state;
+
+      // Guard badge text explicitly shows VAD lock during echo playback
+      guardText.textContent = isRec ? dict.guardRec
+        : isEcho ? dict.guardEcho
+          : isCool ? dict.guardCool
+            : isArmed ? dict.guardArmed
+              : dict.guardOff;
+
+      // Main status text
+      if (isRec && holdRemainSec > 0) {
+        statusLabel.textContent = dict.stateHolding.replace('{s}', holdRemainSec.toFixed(1));
+      } else if (isRec) {
+        statusLabel.textContent = dict.stateRecording;
+      } else if (isEcho) {
+        statusLabel.textContent = dict.statePlaying;
+      } else if (isCool) {
+        statusLabel.textContent = dict.stateCooldown;
+      } else if (isArmed) {
+        statusLabel.textContent = dict.stateArmed;
+      } else if (isErr) {
+        statusLabel.textContent = dict.stateError;
+      } else {
+        statusLabel.textContent = dict.stateIdle;
+      }
+
+      // Hint text
+      if (customHintKey && dict[customHintKey]) {
+        statusHint.textContent = dict[customHintKey];
+      } else if (isRec) {
+        statusHint.textContent = dict.hintRecording;
+      } else if (isEcho) {
+        statusHint.textContent = dict.hintPlaying;
+      } else if (isCool) {
+        statusHint.textContent = dict.hintCooldown;
+      } else if (isArmed) {
+        statusHint.textContent = dict.hintArmed;
+      } else if (clipUrl) {
+        statusHint.textContent = dict.hintClipReady;
+      } else {
+        statusHint.textContent = dict.hintIdle;
+      }
+
+      // Counters (fixed-width monospace, zero jump)
+      clipCountEl.textContent = '#' + String(Math.min(clipCount, 999)).padStart(2, '0');
+      mimeLabel.textContent = shortMimeLabel(activeMime);
+
+      if (state === 'idle' || state === 'error') {
+        timerEl.textContent = formatSec(clipDurationSec);
+        dbReadout.textContent = '−∞ dB';
+        progressFill.style.width = '0%';
+      }
+
+      // Primary button
+      toggleBtn.dataset.state = listening ? state : 'idle';
+      if (listening) {
+        setSvgIcon(toggleIcon, STOP_SHAPES);
+        toggleText.textContent = dict.stopBtn;
+      } else {
+        setSvgIcon(toggleIcon, MIC_SHAPES);
+        toggleText.textContent = dict.startBtn;
+      }
+
+      // Replay button
+      replayBtn.disabled = !clipUrl;
+      replayBtn.dataset.playing = isEcho ? 'true' : 'false';
+      if (isEcho) {
+        setSvgIcon(replayIcon, STOP_SHAPES);
+        replayText.textContent = dict.stopReplayBtn;
+      } else {
+        setSvgIcon(replayIcon, PLAY_SHAPES);
+        replayText.textContent = dict.replayBtn;
+      }
+
+      clearClipBtn.disabled = !clipUrl && !listening;
+    }
+
+    // Settings UI sync
+    function syncSettingsLabels() {
+      thresholdVal.textContent = formatDb(settings.thresholdDb);
+      silenceVal.textContent = settings.silenceSec.toFixed(1) + 's';
+      speedVal.textContent = settings.playbackRate.toFixed(settings.playbackRate === 1 ? 1 : settings.playbackRate % 0.1 === 0 ? 1 : 2) + '×';
+      cooldownVal.textContent = settings.cooldownMs + 'ms';
+      maxClipVal.textContent = settings.maxClipSec + 's';
+      deckParamsEl.textContent = settings.silenceSec.toFixed(1) + 's · ' + speedVal.textContent + ' · ' + settings.cooldownMs + 'ms';
+    }
+
+    function syncSettingsUI() {
+      thresholdInput.value = String(settings.thresholdDb);
+      silenceInput.value = String(settings.silenceSec);
+      speedSelect.value = String(settings.playbackRate);
+      cooldownInput.value = String(settings.cooldownMs);
+      maxClipInput.value = String(settings.maxClipSec);
+      echoCancelCheck.checked = settings.echoCancel;
+      syncSettingsLabels();
+      drawWaveform();
+    }
+
+    thresholdInput.oninput = () => {
+      settings = sanitizeSettings({ ...settings, thresholdDb: Number(thresholdInput.value) });
+      syncSettingsLabels();
+      saveSettings();
+      drawWaveform();
+    };
+    silenceInput.oninput = () => {
+      settings = sanitizeSettings({ ...settings, silenceSec: Number(silenceInput.value) });
+      syncSettingsLabels();
+      saveSettings();
+    };
+    speedSelect.onchange = () => {
+      settings = sanitizeSettings({ ...settings, playbackRate: Number(speedSelect.value) });
+      audioEl.playbackRate = settings.playbackRate;
+      syncSettingsLabels();
+      saveSettings();
+    };
+    cooldownInput.oninput = () => {
+      settings = sanitizeSettings({ ...settings, cooldownMs: Number(cooldownInput.value) });
+      syncSettingsLabels();
+      saveSettings();
+    };
+    maxClipInput.oninput = () => {
+      settings = sanitizeSettings({ ...settings, maxClipSec: Number(maxClipInput.value) });
+      syncSettingsLabels();
+      saveSettings();
+    };
+    echoCancelCheck.onchange = () => {
+      settings = sanitizeSettings({ ...settings, echoCancel: echoCancelCheck.checked });
+      saveSettings();
+      if (listening && stream) {
+        for (const track of stream.getAudioTracks()) {
+          if (typeof track.applyConstraints === 'function') {
+            track.applyConstraints({ echoCancellation: settings.echoCancel }).catch(() => {});
+          }
+        }
+      }
+    };
+    resetSettingsBtn.onclick = () => {
+      settings = { ...DEFAULT_SETTINGS };
+      saveSettings();
+      syncSettingsUI();
+      showToast(t().settingsReset);
+    };
+
+    // Start microphone listening session
+    async function startListening() {
+      const seq = ++sessionSeq;
+      clearTimers();
+      audioEl.pause();
+      audioEl.currentTime = 0;
+
+      if (!window.isSecureContext && location.hostname !== 'localhost' && location.hostname !== '127.0.0.1') {
+        listening = false;
+        enterState('error', 'hintErrInsecure');
+        return;
+      }
+      if (!navigator.mediaDevices || typeof navigator.mediaDevices.getUserMedia !== 'function' || typeof MediaRecorder === 'undefined') {
+        listening = false;
+        enterState('error', 'hintErrUnsupported');
+        return;
+      }
+
+      // Prime audio element on user gesture (no silent audio loop)
+      audioEl.playbackRate = settings.playbackRate;
+      activeMime = pickMimeType(navigator.userAgent, navigator.maxTouchPoints || 0);
+
+      let newStream;
+      try {
+        newStream = await navigator.mediaDevices.getUserMedia({
+          audio: {
+            echoCancellation: settings.echoCancel,
+            noiseSuppression: true,
+            autoGainControl: true
+          }
+        });
+      } catch {
+        if (seq !== sessionSeq) return;
+        listening = false;
+        enterState('error', 'hintErrDenied');
+        return;
+      }
+
+      if (seq !== sessionSeq) {
+        for (const tr of newStream.getTracks()) tr.stop();
+        return;
+      }
+
+      releaseStream();
+      stream = newStream;
+      for (const track of stream.getAudioTracks()) {
+        track.onended = () => {
+          if (listening) stopAll(true);
+        };
+      }
+
+      try {
+        const AudioCtor = window.AudioContext || window.webkitAudioContext;
+        audioCtx = new AudioCtor();
+        if (audioCtx.state === 'suspended') {
+          await audioCtx.resume().catch(() => {});
+        }
+        sourceNode = audioCtx.createMediaStreamSource(stream);
+        analyser = audioCtx.createAnalyser();
+        analyser.fftSize = 1024;
+        analyser.smoothingTimeConstant = 0.25;
+        timeData = new Float32Array(analyser.fftSize);
+        sourceNode.connect(analyser);
+      } catch {
+        releaseStream();
+        listening = false;
+        enterState('error', 'hintErrUnsupported');
+        return;
+      }
+
+      listening = true;
+      speechAboveSince = 0;
+      lastLoudAt = 0;
+      loudAccumMs = 0;
+      currentDb = DB_MIN;
+      smoothedDb = DB_MIN;
+      liveTrace.fill(0);
+      liveWrite = 0;
+      enterState('armed', '');
+      startLoop();
+    }
+
+    function stopAll(keepClip = true) {
+      sessionSeq++;
+      listening = false;
+      clearTimers();
+      stopLoop();
+      stopRecorderQuietly();
+      try { audioEl.pause(); audioEl.currentTime = 0; } catch {}
+      releaseStream();
+      speechAboveSince = 0;
+      holdRemainSec = 0;
+      currentDb = DB_MIN;
+      smoothedDb = DB_MIN;
+      playProgress = 0;
+      if (!keepClip) {
+        revokeClip();
+        clipCount = 0;
+      }
+      enterState('idle', '');
+      drawWaveform();
+    }
+
+    function beginRecording(now) {
+      if (!stream || state !== 'armed' || !listening) return;
+      chunks = [];
+      recordingSamples = [];
+      discardNextStop = false;
+      loudAccumMs = 0;
+      recordStartAt = now;
+      lastLoudAt = now;
+      holdRemainSec = 0;
+
+      const options = activeMime ? { mimeType: activeMime } : undefined;
+      let recorder;
+      try {
+        recorder = options ? new MediaRecorder(stream, options) : new MediaRecorder(stream);
+      } catch {
+        try {
+          recorder = new MediaRecorder(stream);
+        } catch {
+          stopAll(true);
+          enterState('error', 'hintErrUnsupported');
+          return;
+        }
+      }
+
+      mediaRecorder = recorder;
+      recorder.ondataavailable = ev => {
+        if (ev.data && ev.data.size > 0) chunks.push(ev.data);
+      };
+      recorder.onerror = () => {
+        if (mediaRecorder === recorder) {
+          discardNextStop = true;
+          enterState('armed', '');
+        }
+      };
+      recorder.onstop = () => {
+        const wasDiscarded = discardNextStop;
+        const capturedChunks = chunks.slice();
+        const capturedSamples = recordingSamples.slice();
+        const measuredSec = Math.max(0.1, (performance.now() - recordStartAt) / 1000);
+        const recMime = recorder.mimeType || activeMime || capturedChunks[0]?.type || 'audio/mp4';
+
+        chunks = [];
+        recordingSamples = [];
+        if (mediaRecorder === recorder) mediaRecorder = null;
+
+        if (wasDiscarded || !listening) return;
+        if (!capturedChunks.length || measuredSec * 1000 < MIN_SPEECH_MS) {
+          enterState('armed', 'hintErrShort');
+          return;
+        }
+
+        const blob = new Blob(capturedChunks, { type: recMime });
+        if (blob.size < 256) {
+          enterState('armed', 'hintErrShort');
+          return;
+        }
+
+        // Overwrite previous single in-memory clip & revoke old Object URL
+        revokeClip();
+        activeMime = recMime;
+        clipUrl = URL.createObjectURL(blob);
+        clipDurationSec = measuredSec;
+        clipCount += 1;
+        clipSamples = downsampleBars(capturedSamples, 140);
+        audioEl.setAttribute('src', clipUrl);
+        audioEl.playbackRate = settings.playbackRate;
+        playCurrentClip(true);
+      };
+
+      try {
+        recorder.start(120);
+      } catch {
+        mediaRecorder = null;
+        return;
+      }
+      enterState('recording', '');
+    }
+
+    function finishRecording(discard = false) {
+      if (!mediaRecorder || mediaRecorder.state === 'inactive') {
+        if (listening && state === 'recording') enterState('armed', '');
+        return;
+      }
+      discardNextStop = discard;
+      try {
+        mediaRecorder.stop();
+      } catch {
+        mediaRecorder = null;
+        if (listening) enterState('armed', '');
+      }
+    }
+
+    function downsampleBars(samples, targetCount) {
+      if (!samples.length) return new Array(targetCount).fill(0.06);
+      if (samples.length <= targetCount) return samples.slice();
+      const out = new Array(targetCount);
+      const step = samples.length / targetCount;
+      for (let i = 0; i < targetCount; i++) {
+        const start = Math.floor(i * step);
+        const end = Math.min(samples.length, Math.max(start + 1, Math.floor((i + 1) * step)));
+        let peak = 0;
+        for (let j = start; j < end; j++) if (samples[j] > peak) peak = samples[j];
+        out[i] = peak;
+      }
+      return out;
+    }
+
+    // Strict playback with VAD forcefully disabled + post-playback cooldown guard
+    function playCurrentClip(fromLoop = false) {
+      if (!clipUrl) return;
+      clearTimers();
+      speechAboveSince = 0;
+      lastLoudAt = 0;
+      holdRemainSec = 0;
+      playProgress = 0;
+
+      // Guarantee audio source & speed
+      if (audioEl.getAttribute('src') !== clipUrl) audioEl.setAttribute('src', clipUrl);
+      audioEl.playbackRate = settings.playbackRate;
+      audioEl.currentTime = 0;
+
+      enterState('playing', '');
+      startLoop();
+
+      const expectedMs = Math.ceil(((clipDurationSec || 2) / settings.playbackRate) * 1000) + 1800;
+      playbackWatchdog = setTimeout(() => {
+        if (state === 'playing') onPlaybackComplete(fromLoop);
+      }, expectedMs);
+
+      const p = audioEl.play();
+      if (p && typeof p.catch === 'function') {
+        p.catch(() => {
+          clearTimers();
+          if (listening) {
+            // Stay safe & let user unlock audio with one Replay tap
+            enterCooldown(true, 'hintErrPlayback');
+          } else {
+            enterState('idle', 'hintErrPlayback');
+          }
+        });
+      }
+    }
+
+    function onPlaybackComplete(fromLoop) {
+      clearTimers();
+      try { audioEl.pause(); audioEl.currentTime = 0; } catch {}
+      playProgress = 1;
+      if (listening || fromLoop) {
+        enterCooldown(listening, '');
+      } else {
+        stopLoop();
+        enterState('idle', '');
+        drawWaveform();
+      }
+    }
+
+    function enterCooldown(resumeListening, hintKey = '') {
+      clearTimers();
+      speechAboveSince = 0;
+      lastLoudAt = 0;
+      holdRemainSec = 0;
+      cooldownStartAt = performance.now();
+
+      if (!resumeListening) {
+        stopLoop();
+        enterState('idle', hintKey);
+        drawWaveform();
+        return;
+      }
+
+      enterState('cooldown', hintKey);
+      startLoop();
+
+      cooldownTimer = setTimeout(() => {
+        cooldownTimer = null;
+        if (!listening) {
+          stopLoop();
+          enterState('idle', '');
+          return;
+        }
+        // Reset onset detector cleanly so residual room echo never retriggers
+        speechAboveSince = 0;
+        lastLoudAt = 0;
+        loudAccumMs = 0;
+        liveTrace.fill(0);
+        liveWrite = 0;
+        progressFill.style.width = '0%';
+        enterState('armed', '');
+      }, settings.cooldownMs);
+    }
+
+    audioEl.onended = () => {
+      if (state === 'playing') onPlaybackComplete(listening);
+    };
+    audioEl.onerror = () => {
+      if (state === 'playing') enterCooldown(listening, 'hintErrPlayback');
+    };
+
+    function readAnalyserDb() {
+      if (!analyser || !timeData) return DB_MIN;
+      analyser.getFloatTimeDomainData(timeData);
+      let sum = 0;
+      for (let i = 0; i < timeData.length; i++) {
+        const s = timeData[i];
+        sum += s * s;
+      }
+      return rmsToDb(Math.sqrt(sum / timeData.length));
+    }
+
+    function tick(now, dt) {
+      // HARD GUARD: VAD detection is strictly forbidden during PLAYING or COOLDOWN
+      if (state === 'playing') {
+        const dur = Number.isFinite(audioEl.duration) && audioEl.duration > 0
+          ? audioEl.duration
+          : (clipDurationSec || 1);
+        playProgress = Math.max(0, Math.min(1, audioEl.currentTime / dur));
+        timerEl.textContent = formatSec(audioEl.currentTime);
+        dbReadout.textContent = 'MUTED';
+        progressFill.style.width = (playProgress * 100).toFixed(1) + '%';
+        drawWaveform();
+        return;
+      }
+
+      if (state === 'cooldown') {
+        const elapsed = now - cooldownStartAt;
+        const remain = Math.max(0, 1 - elapsed / settings.cooldownMs);
+        dbReadout.textContent = 'WAIT';
+        progressFill.style.width = (remain * 100).toFixed(1) + '%';
+        drawWaveform();
+        return;
+      }
+
+      if (!vadAllowedForState(state) || !listening) {
+        drawWaveform();
+        return;
+      }
+
+      // Live audio RMS reading
+      currentDb = readAnalyserDb();
+      smoothedDb = currentDb > smoothedDb
+        ? smoothedDb + (currentDb - smoothedDb) * 0.55
+        : smoothedDb + (currentDb - smoothedDb) * 0.22;
+      const norm = dbToNorm(smoothedDb);
+
+      liveTrace[liveWrite] = norm;
+      liveWrite = (liveWrite + 1) % liveTrace.length;
+      dbReadout.textContent = formatDb(smoothedDb);
+
+      if (state === 'armed') {
+        progressFill.style.width = '0%';
+        timerEl.textContent = formatSec(clipDurationSec);
+        if (currentDb >= settings.thresholdDb) {
+          if (!speechAboveSince) speechAboveSince = now;
+          if (now - speechAboveSince >= PRE_TRIGGER_MS) {
+            beginRecording(now);
+          }
+        } else {
+          speechAboveSince = 0;
+        }
+      } else if (state === 'recording') {
+        const elapsedSec = (now - recordStartAt) / 1000;
+        timerEl.textContent = formatSec(elapsedSec);
+        recordingSamples.push(norm);
+
+        const releaseDb = settings.thresholdDb - HYSTERESIS_DB;
+        if (currentDb >= releaseDb) {
+          lastLoudAt = now;
+          loudAccumMs += dt;
+          holdRemainSec = 0;
+          progressFill.style.width = Math.min(100, (elapsedSec / settings.maxClipSec) * 100).toFixed(1) + '%';
+          if (customHintKey) customHintKey = '';
+          updateUI();
+        } else {
+          const silentMs = now - lastLoudAt;
+          const totalHoldMs = settings.silenceSec * 1000;
+          holdRemainSec = Math.max(0, (totalHoldMs - silentMs) / 1000);
+          progressFill.style.width = Math.max(0, Math.min(100, (1 - silentMs / totalHoldMs) * 100)).toFixed(1) + '%';
+          updateUI();
+          if (silentMs >= totalHoldMs) {
+            const discard = loudAccumMs < 160;
+            finishRecording(discard);
+            if (discard && listening) enterState('armed', 'hintErrShort');
+            return;
+          }
+        }
+
+        if (elapsedSec >= settings.maxClipSec) {
+          finishRecording(false);
+          return;
+        }
+      }
+
+      drawWaveform();
+    }
+
+    // =====================================================================
+    // Oscillograph Canvas Rendering (high-DPI crisp analog cassette view)
+    // =====================================================================
+    let cssW = 600;
+    let cssH = 150;
+
+    function resizeCanvas() {
+      const rect = canvas.getBoundingClientRect();
+      if (!rect.width || !rect.height) return;
+      cssW = rect.width;
+      cssH = rect.height;
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      canvas.width = Math.round(cssW * dpr);
+      canvas.height = Math.round(cssH * dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      drawWaveform();
+    }
+
+    function drawWaveform() {
+      const w = cssW;
+      const h = cssH;
+      const midY = h / 2;
+      const padY = 12;
+      const maxAmp = Math.max(12, midY - padY);
+
+      // Matte deep-olive window background
+      ctx.fillStyle = '#171b18';
+      ctx.fillRect(0, 0, w, h);
+
+      // Subtle analog vertical ruler ticks
+      ctx.strokeStyle = '#252c27';
+      ctx.lineWidth = 1;
+      for (let i = 1; i < 8; i++) {
+        const x = Math.round((w * i) / 8) + 0.5;
+        ctx.beginPath();
+        ctx.moveTo(x, 0);
+        ctx.lineTo(x, h);
+        ctx.stroke();
+      }
+      // Zero centerline
+      ctx.strokeStyle = '#2f3831';
+      ctx.beginPath();
+      ctx.moveTo(0, Math.round(midY) + 0.5);
+      ctx.lineTo(w, Math.round(midY) + 0.5);
+      ctx.stroke();
+
+      // Dashed trigger threshold pair (±dB norm)
+      const thNorm = dbToNorm(settings.thresholdDb);
+      const thOff = thNorm * maxAmp;
+      ctx.save();
+      ctx.setLineDash([5, 5]);
+      ctx.strokeStyle = state === 'playing' || state === 'cooldown'
+        ? 'rgba(154, 163, 155, 0.28)'
+        : 'rgba(223, 105, 77, 0.62)';
+      ctx.lineWidth = 1.25;
+      for (const y of [midY - thOff, midY + thOff]) {
+        ctx.beginPath();
+        ctx.moveTo(0, y);
+        ctx.lineTo(w, y);
+        ctx.stroke();
+      }
+      ctx.restore();
+
+      // Playing or idle with captured clip: show full phrase waveform + playhead
+      if ((state === 'playing' || state === 'cooldown' || (state === 'idle' && clipSamples.length > 0)) && clipSamples.length > 0) {
+        const n = clipSamples.length;
+        const barW = Math.max(2, (w - 20) / n);
+        const startX = 10;
+        const playX = startX + (w - 20) * playProgress;
+
+        for (let i = 0; i < n; i++) {
+          const amp = Math.max(0.04, clipSamples[i]) * maxAmp;
+          const x = startX + i * barW;
+          const played = state === 'playing' && x <= playX;
+          if (state === 'cooldown') {
+            ctx.fillStyle = 'rgba(217, 160, 67, 0.45)';
+          } else if (played) {
+            ctx.fillStyle = '#6db396';
+          } else if (state === 'playing') {
+            ctx.fillStyle = 'rgba(233, 228, 217, 0.34)';
+          } else {
+            ctx.fillStyle = 'rgba(110, 173, 149, 0.68)';
+          }
+          ctx.fillRect(x, midY - amp, Math.max(1.5, barW - 1.5), amp * 2);
+        }
+
+        if (state === 'playing') {
+          ctx.fillStyle = '#e9e4d9';
+          ctx.fillRect(Math.round(playX) - 1, 6, 2, h - 12);
+        }
+        return;
+      }
+
+      // Live scrolling waveform trace (ARMED / RECORDING)
+      if (state === 'armed' || state === 'recording') {
+        const n = liveTrace.length;
+        const stepX = (w - 16) / n;
+        for (let i = 0; i < n; i++) {
+          const idx = (liveWrite + i) % n;
+          const val = liveTrace[idx];
+          const amp = Math.max(1.5, val * maxAmp);
+          const x = 8 + i * stepX;
+          const over = val >= thNorm;
+          if (state === 'recording') {
+            ctx.fillStyle = over ? '#df694d' : 'rgba(223, 105, 77, 0.55)';
+          } else {
+            ctx.fillStyle = over ? '#6db396' : 'rgba(154, 163, 155, 0.42)';
+          }
+          ctx.fillRect(x, midY - amp, Math.max(1.5, stepX - 1), amp * 2);
+        }
+        return;
+      }
+
+      // Serene flat calibrated baseline when idle with no clip
+      const dots = 42;
+      const gap = (w - 28) / (dots - 1);
+      ctx.fillStyle = 'rgba(154, 163, 155, 0.36)';
+      for (let i = 0; i < dots; i++) {
+        ctx.fillRect(14 + i * gap - 1, midY - 1.5, 2, 3);
+      }
+    }
+
+    syncSettingsUI();
+    if (typeof ResizeObserver === 'function') {
+      new ResizeObserver(resizeCanvas).observe(canvas.parentElement);
+    } else {
+      window.addEventListener('resize', resizeCanvas);
+    }
+    resizeCanvas();
+
+    // =====================================================================
+    // Controls & Shortcuts
+    // =====================================================================
+    toggleBtn.onclick = () => {
+      if (listening) {
+        stopAll(true);
+      } else {
+        startListening();
+      }
+    };
+
+    replayBtn.onclick = () => {
+      if (!clipUrl) return;
+      if (state === 'playing') {
+        onPlaybackComplete(listening);
+      } else if (state === 'recording') {
+        finishRecording(true);
+        playCurrentClip(listening);
+      } else {
+        playCurrentClip(listening);
+      }
+    };
+
+    clearClipBtn.onclick = () => {
+      if (listening) stopAll(false);
+      else {
+        revokeClip();
+        clipCount = 0;
+        enterState('idle', '');
+        drawWaveform();
+      }
+      showToast(t().clipCleared);
+    };
+
+    el('help').onclick = () => dialog.showModal();
+    openSettingsBtn.onclick = () => {
+      dialog.showModal();
+      const sec = el('settingsSection');
+      if (sec) sec.scrollIntoView({ block: 'start', behavior: 'instant' });
+    };
+
+    // R053 Share button (inside ? Help dialog top)
+    async function copyFallback(text) {
+      try {
+        if (navigator.clipboard?.writeText) {
+          await navigator.clipboard.writeText(text);
+          return true;
+        }
+      } catch {}
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.setAttribute('readonly', '');
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.append(ta);
+        ta.select();
+        const ok = document.execCommand('copy');
+        ta.remove();
+        return ok;
+      } catch {
+        return false;
+      }
+    }
+
+    shareBtn.onclick = async () => {
+      const shareUrl = location.protocol === 'http:' || location.protocol === 'https:'
+        ? location.origin + location.pathname
+        : 'https://peterkuo.github.io/auto-echo/';
+      const dict = t();
+      if (typeof navigator.share === 'function') {
+        try {
+          await navigator.share({ title: dict.appTitle, url: shareUrl });
+          return;
+        } catch (err) {
+          if (err && err.name === 'AbortError') return;
+        }
+      }
+      const ok = await copyFallback(shareUrl);
+      showToast(ok ? dict.shareCopied : dict.shareFailed);
+    };
+
+    // Keyboard shortcuts (Space: start/stop, R: replay)
+    document.addEventListener('keydown', ev => {
+      if (dialog.open || ev.defaultPrevented || ev.ctrlKey || ev.metaKey || ev.altKey) return;
+      const tag = (ev.target?.tagName || '').toLowerCase();
+      if (tag === 'input' || tag === 'select' || tag === 'textarea' || tag === 'button') return;
+      if (ev.code === 'Space') {
+        ev.preventDefault();
+        toggleBtn.click();
+      } else if (ev.key.toLowerCase() === 'r' && clipUrl) {
+        ev.preventDefault();
+        replayBtn.click();
+      }
+    });
+
+    // Safe lifecycle cleanup on tab hide / unload (stops mic indicator & releases RAM URLs)
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'hidden' && listening) {
+        stopAll(true);
+      }
+    });
+    window.addEventListener('pagehide', () => {
+      stopAll(false);
+    });
+
+    translate();
+  })();
+}
+</script>
+</body>
+</html>
