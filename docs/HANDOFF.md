@@ -24,7 +24,8 @@
 - 2026-12-25 依據 `webapp-kit` 最新 `AGENTS.md`、`design.md`、`languages.md`、`legal.md`、`publishing.md` 與 `docs/TASTE.md` 建置，保留 `.webapp-kit` 基準與 `docs/WEBAPP-RULES.md` 快照。
 
 ## 共用 webApps.html 與 GitHub 公開 webApps 目錄各自的登記及驗收狀態
-- 待發布完成後更新本節實際狀態（投遞箱 ID / Local 清單 / Pages）。
+- 本機 `catalog.local`：已執行 `node tools/catalog.mjs --add auto-echo "自動跟讀復讀機"`（`--refresh` 時本機清單服務未啟動，待服務重啟或發布後補刷）。
+- GitHub 公開 `webApps` 目錄：待 `gh-throttle` 全域冷卻（至 `2026-12-25T09:08:29.923Z`）結束並建立公開倉庫後，走投遞箱 `directory-queue.mjs enqueue` 同步。
 
 ## 本機預覽、測試、建置及發布指令
 ```sh
