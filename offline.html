@@ -71,9 +71,9 @@ main {
   width: min(100%, 40rem);
   min-width: 0;
   display: grid;
-  grid-template-rows: auto auto 1fr auto;
-  gap: clamp(12px, 2.2vh, 22px);
-  min-height: calc(100dvh - env(safe-area-inset-top, 0px) - var(--top-gap) - max(18px, env(safe-area-inset-bottom)));
+  grid-template-rows: auto auto auto auto;
+  align-content: start;
+  gap: clamp(12px, 2vh, 18px);
 }
 
 /* Header */
@@ -208,11 +208,10 @@ button:not(:disabled):active {
   padding: clamp(14px, 3vw, 22px);
   display: flex;
   flex-direction: column;
-  gap: clamp(12px, 2vh, 18px);
+  gap: clamp(12px, 1.8vh, 16px);
   box-shadow: 0 2px 14px rgba(36, 39, 36, 0.045);
   min-width: 0;
-  align-self: stretch;
-  justify-content: space-between;
+  align-self: start;
 }
 
 .deck-top {
@@ -489,7 +488,16 @@ button:not(:disabled):active {
 .threshold-box {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 4px;
+}
+
+.threshold-scale {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 0.74rem;
+  color: var(--ink-soft);
+  margin-top: -4px;
 }
 
 .threshold-head, .setting-head {
@@ -514,7 +522,7 @@ input[type="range"] {
   -webkit-appearance: none;
   appearance: none;
   width: 100%;
-  height: 36px;
+  height: var(--tap-min);
   background: transparent;
   margin: 0;
   cursor: pointer;
@@ -624,8 +632,8 @@ input[type="range"]::-moz-range-thumb {
 }
 
 .btn-secondary[data-playing="true"] {
-  background: var(--play);
-  color: #ffffff;
+  background: var(--surface-sub);
+  color: var(--play);
   border-color: var(--play);
 }
 
@@ -637,20 +645,25 @@ audio {
   pointer-events: none;
 }
 
-/* Non-shifting floating toast */
+/* Non-shifting floating top-layer toast (R098 + R099 Undo) */
 .toast {
   position: fixed;
-  inset-block-end: max(20px, env(safe-area-inset-bottom));
-  inset-inline-start: 50%;
+  inset: auto auto max(20px, env(safe-area-inset-bottom)) 50%;
   transform: translateX(-50%);
+  margin: 0;
+  border: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
   background: #242724;
   color: #f7f4ee;
-  padding: 9px 16px;
+  padding: 8px 14px;
   border-radius: 999px;
   font-size: 0.88rem;
   font-weight: 500;
   box-shadow: 0 4px 16px rgba(0, 0, 0, 0.22);
   opacity: 0;
+  visibility: hidden;
   pointer-events: none;
   transition: opacity 180ms ease;
   z-index: 50;
@@ -660,7 +673,23 @@ audio {
 
 .toast[data-show="true"] {
   opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
 }
+
+.toast-undo {
+  min-width: 44px;
+  min-height: 34px;
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.16);
+  color: #ffffff;
+  font-size: 0.82rem;
+  font-weight: 650;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+}
+
+.toast-undo[hidden] { display: none; }
 
 /* Help dialog */
 dialog {
@@ -674,6 +703,25 @@ dialog {
   padding: 20px;
   box-shadow: 0 18px 48px rgba(24, 27, 24, 0.24);
 }
+
+dialog[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+dialog[data-mode="settings"] form { order: 0; }
+dialog[data-mode="settings"] #settingsSection {
+  order: 1;
+  border-top: none;
+  padding-top: 0;
+  margin-top: 0;
+}
+dialog[data-mode="settings"] #shareBtn {
+  order: 2;
+  margin-top: 0.9rem;
+  margin-bottom: 0;
+}
+dialog[data-mode="settings"] > :not(form):not(#settingsSection):not(#shareBtn) { order: 3; }
 
 dialog::backdrop {
   background: rgba(30, 35, 32, 0.46);
@@ -894,6 +942,7 @@ pre {
 /* RTL tweaks */
 html[dir="rtl"] .toast {
   inset-inline-start: 50%;
+  inset-inline-end: auto;
   transform: translateX(50%);
 }
 </style>
@@ -978,10 +1027,14 @@ html[dir="rtl"] .toast {
 
       <div class="threshold-box">
         <div class="threshold-head">
-          <label for="threshold" data-text="thresholdLabel">Trigger threshold</label>
+          <label for="threshold" data-text="thresholdLabel">Mic sensitivity</label>
           <output id="thresholdVal" for="threshold" dir="ltr">−36 dB</output>
         </div>
-        <input id="threshold" type="range" min="-54" max="-16" step="1" value="-36">
+        <input id="threshold" type="range" min="16" max="54" step="1" value="36">
+        <div class="threshold-scale" aria-hidden="true">
+          <span data-text="sensLow">Noisy</span>
+          <span data-text="sensHigh">Sensitive</span>
+        </div>
       </div>
 
       <button id="openSettings" class="params-strip" type="button">
@@ -1011,7 +1064,10 @@ html[dir="rtl"] .toast {
     <audio id="echoPlayer" playsinline preload="auto"></audio>
   </main>
 
-  <div id="toast" class="toast" role="status" aria-live="polite" aria-atomic="true"></div>
+  <div id="toast" class="toast" popover="manual" role="status" aria-live="polite" aria-atomic="true">
+    <span id="toastText"></span>
+    <button id="toastUndo" class="toast-undo" type="button" data-text="undoBtn" hidden>Undo</button>
+  </div>
 
   <dialog id="helpDialog" aria-labelledby="guide">
     <form method="dialog">
@@ -1112,7 +1168,7 @@ SOFTWARE.</pre></details>
     </footer>
   </dialog>
 <script>
-const RELEASE = 'v001';
+const RELEASE = 'v002';
 </script>
 <script>
 'use strict';
@@ -1135,7 +1191,7 @@ const messages = {
     "shareCopied": "Link copied",
     "shareFailed": "Could not copy link",
     "clipCleared": "Clip cleared from memory",
-    "thresholdLabel": "Trigger threshold",
+    "thresholdLabel": "Mic sensitivity",
     "tuneLabel": "Settings",
     "settingsTitle": "Deck settings",
     "silenceLabel": "Pause before echo",
@@ -1198,7 +1254,11 @@ const messages = {
     "checking": "Checking…",
     "latest": "Already up to date.",
     "updated": "Update saved. It will apply next time you open the app.",
-    "updateFailed": "Update failed. Try again when online."
+    "updateFailed": "Update failed. Try again when online.",
+    "skipBtn": "Skip",
+    "sensLow": "Noisy",
+    "sensHigh": "Sensitive",
+    "undoBtn": "Undo"
   },
   "zh-TW": {
     "name": "繁體中文",
@@ -1280,7 +1340,11 @@ const messages = {
     "checking": "檢查中…",
     "latest": "已是最新版。",
     "updated": "新版已下載，下次開啟時生效。",
-    "updateFailed": "更新失敗，請確認連線後再試。"
+    "updateFailed": "更新失敗，請確認連線後再試。",
+    "skipBtn": "略過",
+    "sensLow": "抗噪",
+    "sensHigh": "靈敏",
+    "undoBtn": "復原"
   },
   "zh-CN": {
     "name": "简体中文",
@@ -1362,7 +1426,11 @@ const messages = {
     "checking": "检查中…",
     "latest": "已是最新版。",
     "updated": "新版已下载，下次打开时生效。",
-    "updateFailed": "更新失败，请检查网络后重试。"
+    "updateFailed": "更新失败，请检查网络后重试。",
+    "skipBtn": "跳过",
+    "sensLow": "抗噪",
+    "sensHigh": "灵敏",
+    "undoBtn": "撤销"
   },
   "ja": {
     "name": "日本語",
@@ -1444,7 +1512,11 @@ const messages = {
     "checking": "確認中…",
     "latest": "最新のバージョンです。",
     "updated": "次回起動時に新しいバージョンが適用されます。",
-    "updateFailed": "更新できませんでした。接続を確認して再試行してください。"
+    "updateFailed": "更新できませんでした。接続を確認して再試行してください。",
+    "skipBtn": "スキップ",
+    "sensLow": "雑音対策",
+    "sensHigh": "高感度",
+    "undoBtn": "元に戻す"
   },
   "ko": {
     "name": "한국어",
@@ -1526,7 +1598,11 @@ const messages = {
     "checking": "확인 중…",
     "latest": "최신 버전입니다.",
     "updated": "새 버전은 다음에 열 때 적용됩니다.",
-    "updateFailed": "업데이트에 실패했습니다. 연결을 확인하고 다시 시도하세요."
+    "updateFailed": "업데이트에 실패했습니다. 연결을 확인하고 다시 시도하세요.",
+    "skipBtn": "건너뛰기",
+    "sensLow": "소음 억제",
+    "sensHigh": "민감",
+    "undoBtn": "실행 취소"
   },
   "es": {
     "name": "Español",
@@ -1608,7 +1684,11 @@ const messages = {
     "checking": "Buscando…",
     "latest": "Ya tienes la última versión.",
     "updated": "La actualización se aplicará la próxima vez que abras la aplicación.",
-    "updateFailed": "No se pudo actualizar. Comprueba la conexión y vuelve a intentarlo."
+    "updateFailed": "No se pudo actualizar. Comprueba la conexión y vuelve a intentarlo.",
+    "skipBtn": "Omitir",
+    "sensLow": "Ruidoso",
+    "sensHigh": "Sensible",
+    "undoBtn": "Deshacer"
   },
   "pt": {
     "name": "Português",
@@ -1690,7 +1770,11 @@ const messages = {
     "checking": "Verificando…",
     "latest": "Você já tem a versão mais recente.",
     "updated": "A nova versão será aplicada na próxima vez que abrir o app.",
-    "updateFailed": "Falha ao atualizar. Confira a conexão e tente novamente."
+    "updateFailed": "Falha ao atualizar. Confira a conexão e tente novamente.",
+    "skipBtn": "Pular",
+    "sensLow": "Ruidoso",
+    "sensHigh": "Sensível",
+    "undoBtn": "Desfazer"
   },
   "fr": {
     "name": "Français",
@@ -1772,7 +1856,11 @@ const messages = {
     "checking": "Vérification…",
     "latest": "La version est à jour.",
     "updated": "La mise à jour s’appliquera à la prochaine ouverture.",
-    "updateFailed": "Échec de la mise à jour. Vérifiez la connexion et réessayez."
+    "updateFailed": "Échec de la mise à jour. Vérifiez la connexion et réessayez.",
+    "skipBtn": "Passer",
+    "sensLow": "Bruyant",
+    "sensHigh": "Sensible",
+    "undoBtn": "Annuler"
   },
   "de": {
     "name": "Deutsch",
@@ -1854,7 +1942,11 @@ const messages = {
     "checking": "Suche läuft…",
     "latest": "Die Version ist aktuell.",
     "updated": "Das Update wird beim nächsten Öffnen wirksam.",
-    "updateFailed": "Update fehlgeschlagen. Prüfe die Verbindung und versuche es erneut."
+    "updateFailed": "Update fehlgeschlagen. Prüfe die Verbindung und versuche es erneut.",
+    "skipBtn": "Überspringen",
+    "sensLow": "Laut",
+    "sensHigh": "Empfindlich",
+    "undoBtn": "Rückgängig"
   },
   "it": {
     "name": "Italiano",
@@ -1936,7 +2028,11 @@ const messages = {
     "checking": "Verifica in corso…",
     "latest": "Hai già la versione più recente.",
     "updated": "L’aggiornamento sarà applicato alla prossima apertura.",
-    "updateFailed": "Aggiornamento non riuscito. Verifica la connessione e riprova."
+    "updateFailed": "Aggiornamento non riuscito. Verifica la connessione e riprova.",
+    "skipBtn": "Salta",
+    "sensLow": "Rumoroso",
+    "sensHigh": "Sensibile",
+    "undoBtn": "Annulla"
   },
   "ru": {
     "name": "Русский",
@@ -2018,7 +2114,11 @@ const messages = {
     "checking": "Проверка…",
     "latest": "У вас последняя версия.",
     "updated": "Новая версия будет доступна при следующем запуске.",
-    "updateFailed": "Не удалось обновить. Проверьте подключение и повторите попытку."
+    "updateFailed": "Не удалось обновить. Проверьте подключение и повторите попытку.",
+    "skipBtn": "Пропустить",
+    "sensLow": "Шумно",
+    "sensHigh": "Чувств.",
+    "undoBtn": "Отменить"
   },
   "tr": {
     "name": "Türkçe",
@@ -2100,7 +2200,11 @@ const messages = {
     "checking": "Kontrol ediliyor…",
     "latest": "Sürüm güncel.",
     "updated": "Güncelleme bir sonraki açılışta uygulanacak.",
-    "updateFailed": "Güncelleme başarısız. Bağlantıyı kontrol edip tekrar deneyin."
+    "updateFailed": "Güncelleme başarısız. Bağlantıyı kontrol edip tekrar deneyin.",
+    "skipBtn": "Atla",
+    "sensLow": "Gürültülü",
+    "sensHigh": "Hassas",
+    "undoBtn": "Geri al"
   },
   "ar": {
     "name": "العربية",
@@ -2182,7 +2286,11 @@ const messages = {
     "checking": "جارٍ التحقّق…",
     "latest": "لديك أحدث إصدار.",
     "updated": "سيُطبَّق التحديث عند فتح التطبيق في المرة القادمة.",
-    "updateFailed": "تعذّر التحديث. تحقّق من الاتصال وحاول مجددًا."
+    "updateFailed": "تعذّر التحديث. تحقّق من الاتصال وحاول مجددًا.",
+    "skipBtn": "تخطّي",
+    "sensLow": "صاخب",
+    "sensHigh": "حسّاس",
+    "undoBtn": "تراجع"
   },
   "hi": {
     "name": "हिन्दी",
@@ -2264,7 +2372,11 @@ const messages = {
     "checking": "जाँच जारी है…",
     "latest": "आपके पास नवीनतम संस्करण है।",
     "updated": "अगली बार ऐप खोलने पर नया संस्करण लागू होगा।",
-    "updateFailed": "अपडेट नहीं हुआ। कनेक्शन जाँचकर फिर प्रयास करें।"
+    "updateFailed": "अपडेट नहीं हुआ। कनेक्शन जाँचकर फिर प्रयास करें।",
+    "skipBtn": "छोड़ें",
+    "sensLow": "शोर",
+    "sensHigh": "संवेदनशील",
+    "undoBtn": "पूर्ववत"
   },
   "bn": {
     "name": "বাংলা",
@@ -2346,7 +2458,11 @@ const messages = {
     "checking": "যাচাই চলছে…",
     "latest": "আপনার কাছে সর্বশেষ সংস্করণ আছে।",
     "updated": "পরের বার অ্যাপ খুললে নতুন সংস্করণ চালু হবে।",
-    "updateFailed": "আপডেট হয়নি। সংযোগ দেখে আবার চেষ্টা করুন।"
+    "updateFailed": "আপডেট হয়নি। সংযোগ দেখে আবার চেষ্টা করুন।",
+    "skipBtn": "এড়িয়ে যান",
+    "sensLow": "কোলাহল",
+    "sensHigh": "সংবেদনশীল",
+    "undoBtn": "পূর্বাবস্থা"
   },
   "id": {
     "name": "Bahasa Indonesia",
@@ -2428,7 +2544,11 @@ const messages = {
     "checking": "Memeriksa…",
     "latest": "Versi sudah terbaru.",
     "updated": "Pembaruan akan diterapkan saat aplikasi dibuka kembali.",
-    "updateFailed": "Pembaruan gagal. Periksa koneksi dan coba lagi."
+    "updateFailed": "Pembaruan gagal. Periksa koneksi dan coba lagi.",
+    "skipBtn": "Lewati",
+    "sensLow": "Bising",
+    "sensHigh": "Peka",
+    "undoBtn": "Urungkan"
   },
   "vi": {
     "name": "Tiếng Việt",
@@ -2510,7 +2630,11 @@ const messages = {
     "checking": "Đang kiểm tra…",
     "latest": "Bạn đang dùng phiên bản mới nhất.",
     "updated": "Bản cập nhật sẽ có hiệu lực khi mở ứng dụng lần tới.",
-    "updateFailed": "Không thể cập nhật. Hãy kiểm tra kết nối và thử lại."
+    "updateFailed": "Không thể cập nhật. Hãy kiểm tra kết nối và thử lại.",
+    "skipBtn": "Bỏ qua",
+    "sensLow": "Ồn ào",
+    "sensHigh": "Nhạy",
+    "undoBtn": "Hoàn tác"
   },
   "th": {
     "name": "ไทย",
@@ -2592,7 +2716,11 @@ const messages = {
     "checking": "กำลังตรวจสอบ…",
     "latest": "คุณใช้เวอร์ชันล่าสุดแล้ว",
     "updated": "เวอร์ชันใหม่จะมีผลเมื่อเปิดแอปครั้งถัดไป",
-    "updateFailed": "อัปเดตไม่สำเร็จ โปรดตรวจสอบการเชื่อมต่อแล้วลองอีกครั้ง"
+    "updateFailed": "อัปเดตไม่สำเร็จ โปรดตรวจสอบการเชื่อมต่อแล้วลองอีกครั้ง",
+    "skipBtn": "ข้าม",
+    "sensLow": "เสียงดัง",
+    "sensHigh": "ไวมาก",
+    "undoBtn": "เลิกทำ"
   }
 };
 
@@ -2697,6 +2825,21 @@ function dbToNorm(db) {
   return Math.max(0, Math.min(1, (db - DB_MIN) / (DB_MAX - DB_MIN)));
 }
 
+function thresholdToSlider(db) {
+  return -Math.round(clampNum(db, -54, -16, DEFAULT_SETTINGS.thresholdDb));
+}
+
+function sliderToThreshold(val) {
+  return -Math.round(clampNum(val, 16, 54, -DEFAULT_SETTINGS.thresholdDb));
+}
+
+function computeEffectiveDuration(rawSec, silenceSec, endedBySilence = true) {
+  const safeRaw = Math.max(0.1, Number.isFinite(rawSec) ? rawSec : 0.1);
+  if (!endedBySilence) return safeRaw;
+  const safeSilence = clampNum(silenceSec, 0.5, 2.5, DEFAULT_SETTINGS.silenceSec);
+  return Math.min(safeRaw, Math.max(0.35, safeRaw - safeSilence + 0.15));
+}
+
 if (typeof module !== 'undefined' && typeof document === 'undefined') {
   module.exports = {
     DEFAULT_SETTINGS,
@@ -2705,7 +2848,10 @@ if (typeof module !== 'undefined' && typeof document === 'undefined') {
     shortMimeLabel,
     vadAllowedForState,
     rmsToDb,
-    dbToNorm
+    dbToNorm,
+    thresholdToSlider,
+    sliderToThreshold,
+    computeEffectiveDuration
   };
 }
 
@@ -2758,6 +2904,9 @@ if (typeof document !== 'undefined') {
     const replayIcon = el('replayIcon');
     const replayText = el('replayText');
     const toastEl = el('toast');
+    const toastTextEl = el('toastText');
+    const toastUndoBtn = el('toastUndo');
+    const guideEl = el('guide');
 
     const shareBtn = el('shareBtn');
     const silenceInput = el('silenceSec');
@@ -2900,6 +3049,10 @@ if (typeof document !== 'undefined') {
         fb.setAttribute('href', 'https://peterkuo.github.io/webApps/feedback/?' + params.toString());
       }
 
+      if (dialog.open && dialog.dataset.mode === 'settings' && guideEl) {
+        guideEl.textContent = dict.settingsTitle;
+      }
+
       syncSettingsLabels();
       updateUI();
       drawWaveform();
@@ -2925,19 +3078,47 @@ if (typeof document !== 'undefined') {
       if (!choice) translate();
     });
 
-    // Toast feedback (fixed overlay, never shifts layout)
+    // Toast feedback (R098 Top Layer popover + R099 Undo support)
     let toastTimer = null;
-    function showToast(msg) {
+    let toastUndoAction = null;
+
+    function hideToast() {
+      if (toastTimer) { clearTimeout(toastTimer); toastTimer = null; }
+      toastUndoAction = null;
+      if (toastUndoBtn) toastUndoBtn.hidden = true;
       if (!toastEl) return;
-      toastEl.textContent = msg;
-      toastEl.dataset.show = 'true';
-      if (toastTimer) clearTimeout(toastTimer);
-      toastTimer = setTimeout(() => {
-        toastEl.dataset.show = 'false';
-      }, 1800);
+      toastEl.dataset.show = 'false';
+      if (typeof toastEl.hidePopover === 'function') {
+        try { toastEl.hidePopover(); } catch {}
+      }
     }
 
-    // SVG icon swap helper (no innerHTML)
+    if (toastUndoBtn) {
+      toastUndoBtn.onclick = () => {
+        const fn = toastUndoAction;
+        hideToast();
+        if (typeof fn === 'function') fn();
+      };
+    }
+
+    function showToast(msg, onUndo = null) {
+      if (!toastEl) return;
+      if (toastTextEl) toastTextEl.textContent = msg;
+      else toastEl.textContent = msg;
+      toastUndoAction = typeof onUndo === 'function' ? onUndo : null;
+      if (toastUndoBtn) {
+        toastUndoBtn.hidden = !toastUndoAction;
+        toastUndoBtn.textContent = t().undoBtn;
+      }
+      if (typeof toastEl.showPopover === 'function') {
+        try { toastEl.showPopover(); } catch {}
+      }
+      toastEl.dataset.show = 'true';
+      if (toastTimer) clearTimeout(toastTimer);
+      toastTimer = setTimeout(hideToast, toastUndoAction ? 4000 : 1800);
+    }
+
+    // SVG icon swap helper (no innerHTML, cached to avoid 60fps DOM rebuilds)
     function setSvgIcon(svg, shapes) {
       while (svg.firstChild) svg.removeChild(svg.firstChild);
       for (const [tag, attrs] of shapes) {
@@ -2959,6 +3140,21 @@ if (typeof document !== 'undefined') {
     const PLAY_SHAPES = [
       ['polygon', { points: '8,5 19,12 8,19', fill: 'currentColor', stroke: 'none' }]
     ];
+    const SKIP_SHAPES = [
+      ['polygon', { points: '5,5 15,12 5,19', fill: 'currentColor', stroke: 'none' }],
+      ['line', { x1: '18', y1: '5', x2: '18', y2: '19', 'stroke-width': '2.4' }]
+    ];
+
+    let lastToggleIconKey = 'mic';
+    let lastReplayIconKey = 'play';
+    let lastStatusLabelText = '';
+
+    function setStatusLabelText(text) {
+      if (text !== lastStatusLabelText) {
+        lastStatusLabelText = text;
+        statusLabel.textContent = text;
+      }
+    }
 
     // =====================================================================
     // Audio + VAD State Machine
@@ -2980,6 +3176,20 @@ if (typeof document !== 'undefined') {
     let chunks = [];
     let activeMime = '';
     let discardNextStop = false;
+    let endedBySilence = true;
+
+    let pendingClear = null;
+    let pendingClearTimer = null;
+
+    function flushPendingClear() {
+      if (pendingClearTimer) { clearTimeout(pendingClearTimer); pendingClearTimer = null; }
+      if (pendingClear) {
+        if (pendingClear.clipUrl) {
+          try { URL.revokeObjectURL(pendingClear.clipUrl); } catch {}
+        }
+        pendingClear = null;
+      }
+    }
 
     let speechAboveSince = 0;       // Timestamp when RMS crossed threshold (attack)
     let recordStartAt = 0;          // Timestamp when recording started
@@ -3014,6 +3224,7 @@ if (typeof document !== 'undefined') {
     }
 
     function revokeClip() {
+      flushPendingClear();
       if (clipUrl) {
         try { URL.revokeObjectURL(clipUrl); } catch {}
         clipUrl = null;
@@ -3113,19 +3324,19 @@ if (typeof document !== 'undefined') {
 
       // Main status text
       if (isRec && holdRemainSec > 0) {
-        statusLabel.textContent = dict.stateHolding.replace('{s}', holdRemainSec.toFixed(1));
+        setStatusLabelText(dict.stateHolding.replace('{s}', holdRemainSec.toFixed(1)));
       } else if (isRec) {
-        statusLabel.textContent = dict.stateRecording;
+        setStatusLabelText(dict.stateRecording);
       } else if (isEcho) {
-        statusLabel.textContent = dict.statePlaying;
+        setStatusLabelText(dict.statePlaying);
       } else if (isCool) {
-        statusLabel.textContent = dict.stateCooldown;
+        setStatusLabelText(dict.stateCooldown);
       } else if (isArmed) {
-        statusLabel.textContent = dict.stateArmed;
+        setStatusLabelText(dict.stateArmed);
       } else if (isErr) {
-        statusLabel.textContent = dict.stateError;
+        setStatusLabelText(dict.stateError);
       } else {
-        statusLabel.textContent = dict.stateIdle;
+        setStatusLabelText(dict.stateIdle);
       }
 
       // Hint text
@@ -3155,26 +3366,24 @@ if (typeof document !== 'undefined') {
         progressFill.style.width = '0%';
       }
 
-      // Primary button
+      // Primary button (cached icon swap to prevent unnecessary SVG DOM rebuilds)
       toggleBtn.dataset.state = listening ? state : 'idle';
-      if (listening) {
-        setSvgIcon(toggleIcon, STOP_SHAPES);
-        toggleText.textContent = dict.stopBtn;
-      } else {
-        setSvgIcon(toggleIcon, MIC_SHAPES);
-        toggleText.textContent = dict.startBtn;
+      const nextToggleIcon = listening ? 'stop' : 'mic';
+      if (nextToggleIcon !== lastToggleIconKey) {
+        lastToggleIconKey = nextToggleIcon;
+        setSvgIcon(toggleIcon, listening ? STOP_SHAPES : MIC_SHAPES);
       }
+      toggleText.textContent = listening ? dict.stopBtn : dict.startBtn;
 
-      // Replay button
+      // Replay / Skip button (single primary accent focus: secondary stays outline during echo)
       replayBtn.disabled = !clipUrl;
       replayBtn.dataset.playing = isEcho ? 'true' : 'false';
-      if (isEcho) {
-        setSvgIcon(replayIcon, STOP_SHAPES);
-        replayText.textContent = dict.stopReplayBtn;
-      } else {
-        setSvgIcon(replayIcon, PLAY_SHAPES);
-        replayText.textContent = dict.replayBtn;
+      const nextReplayIcon = isEcho ? (listening ? 'skip' : 'stop') : 'play';
+      if (nextReplayIcon !== lastReplayIconKey) {
+        lastReplayIconKey = nextReplayIcon;
+        setSvgIcon(replayIcon, nextReplayIcon === 'skip' ? SKIP_SHAPES : nextReplayIcon === 'stop' ? STOP_SHAPES : PLAY_SHAPES);
       }
+      replayText.textContent = isEcho ? (listening ? dict.skipBtn : dict.stopReplayBtn) : dict.replayBtn;
 
       clearClipBtn.disabled = !clipUrl && !listening;
     }
@@ -3190,7 +3399,7 @@ if (typeof document !== 'undefined') {
     }
 
     function syncSettingsUI() {
-      thresholdInput.value = String(settings.thresholdDb);
+      thresholdInput.value = String(thresholdToSlider(settings.thresholdDb));
       silenceInput.value = String(settings.silenceSec);
       speedSelect.value = String(settings.playbackRate);
       cooldownInput.value = String(settings.cooldownMs);
@@ -3201,7 +3410,7 @@ if (typeof document !== 'undefined') {
     }
 
     thresholdInput.oninput = () => {
-      settings = sanitizeSettings({ ...settings, thresholdDb: Number(thresholdInput.value) });
+      settings = sanitizeSettings({ ...settings, thresholdDb: sliderToThreshold(Number(thresholdInput.value)) });
       syncSettingsLabels();
       saveSettings();
       drawWaveform();
@@ -3239,10 +3448,16 @@ if (typeof document !== 'undefined') {
       }
     };
     resetSettingsBtn.onclick = () => {
+      const previous = { ...settings };
       settings = { ...DEFAULT_SETTINGS };
       saveSettings();
       syncSettingsUI();
-      showToast(t().settingsReset);
+      showToast(t().settingsReset, () => {
+        settings = previous;
+        audioEl.playbackRate = settings.playbackRate;
+        saveSettings();
+        syncSettingsUI();
+      });
     };
 
     // Start microphone listening session
@@ -3384,9 +3599,11 @@ if (typeof document !== 'undefined') {
       };
       recorder.onstop = () => {
         const wasDiscarded = discardNextStop;
+        const stoppedBySilence = endedBySilence;
         const capturedChunks = chunks.slice();
         const capturedSamples = recordingSamples.slice();
-        const measuredSec = Math.max(0.1, (performance.now() - recordStartAt) / 1000);
+        const rawSec = Math.max(0.1, (performance.now() - recordStartAt) / 1000);
+        const effectiveSec = computeEffectiveDuration(rawSec, settings.silenceSec, stoppedBySilence);
         const recMime = recorder.mimeType || activeMime || capturedChunks[0]?.type || 'audio/mp4';
 
         chunks = [];
@@ -3394,7 +3611,7 @@ if (typeof document !== 'undefined') {
         if (mediaRecorder === recorder) mediaRecorder = null;
 
         if (wasDiscarded || !listening) return;
-        if (!capturedChunks.length || measuredSec * 1000 < MIN_SPEECH_MS) {
+        if (!capturedChunks.length || effectiveSec * 1000 < MIN_SPEECH_MS || loudAccumMs < 160) {
           enterState('armed', 'hintErrShort');
           return;
         }
@@ -3409,9 +3626,11 @@ if (typeof document !== 'undefined') {
         revokeClip();
         activeMime = recMime;
         clipUrl = URL.createObjectURL(blob);
-        clipDurationSec = measuredSec;
+        clipDurationSec = effectiveSec;
         clipCount += 1;
-        clipSamples = downsampleBars(capturedSamples, 140);
+        const trimRatio = Math.max(0.1, Math.min(1, effectiveSec / rawSec));
+        const trimmedSamples = capturedSamples.slice(0, Math.max(1, Math.round(capturedSamples.length * trimRatio)));
+        clipSamples = downsampleBars(trimmedSamples, 140);
         audioEl.setAttribute('src', clipUrl);
         audioEl.playbackRate = settings.playbackRate;
         playCurrentClip(true);
@@ -3426,12 +3645,13 @@ if (typeof document !== 'undefined') {
       enterState('recording', '');
     }
 
-    function finishRecording(discard = false) {
+    function finishRecording(discard = false, bySilence = true) {
       if (!mediaRecorder || mediaRecorder.state === 'inactive') {
         if (listening && state === 'recording') enterState('armed', '');
         return;
       }
       discardNextStop = discard;
+      endedBySilence = bySilence;
       try {
         mediaRecorder.stop();
       } catch {
@@ -3560,11 +3780,16 @@ if (typeof document !== 'undefined') {
     function tick(now, dt) {
       // HARD GUARD: VAD detection is strictly forbidden during PLAYING or COOLDOWN
       if (state === 'playing') {
-        const dur = Number.isFinite(audioEl.duration) && audioEl.duration > 0
+        const rawDur = Number.isFinite(audioEl.duration) && audioEl.duration > 0
           ? audioEl.duration
           : (clipDurationSec || 1);
+        const dur = clipDurationSec > 0 ? Math.min(rawDur, clipDurationSec) : rawDur;
+        if (dur > 0 && audioEl.currentTime >= dur - 0.02) {
+          onPlaybackComplete(listening);
+          return;
+        }
         playProgress = Math.max(0, Math.min(1, audioEl.currentTime / dur));
-        timerEl.textContent = formatSec(audioEl.currentTime);
+        timerEl.textContent = formatSec(Math.min(audioEl.currentTime, dur));
         dbReadout.textContent = 'MUTED';
         progressFill.style.width = (playProgress * 100).toFixed(1) + '%';
         drawWaveform();
@@ -3616,26 +3841,31 @@ if (typeof document !== 'undefined') {
         if (currentDb >= releaseDb) {
           lastLoudAt = now;
           loudAccumMs += dt;
-          holdRemainSec = 0;
+          if (holdRemainSec !== 0) {
+            holdRemainSec = 0;
+            setStatusLabelText(t().stateRecording);
+          }
           progressFill.style.width = Math.min(100, (elapsedSec / settings.maxClipSec) * 100).toFixed(1) + '%';
-          if (customHintKey) customHintKey = '';
-          updateUI();
+          if (customHintKey) {
+            customHintKey = '';
+            statusHint.textContent = t().hintRecording;
+          }
         } else {
           const silentMs = now - lastLoudAt;
           const totalHoldMs = settings.silenceSec * 1000;
           holdRemainSec = Math.max(0, (totalHoldMs - silentMs) / 1000);
           progressFill.style.width = Math.max(0, Math.min(100, (1 - silentMs / totalHoldMs) * 100)).toFixed(1) + '%';
-          updateUI();
+          setStatusLabelText(t().stateHolding.replace('{s}', holdRemainSec.toFixed(1)));
           if (silentMs >= totalHoldMs) {
             const discard = loudAccumMs < 160;
-            finishRecording(discard);
+            finishRecording(discard, true);
             if (discard && listening) enterState('armed', 'hintErrShort');
             return;
           }
         }
 
         if (elapsedSec >= settings.maxClipSec) {
-          finishRecording(false);
+          finishRecording(false, false);
           return;
         }
       }
@@ -3797,22 +4027,67 @@ if (typeof document !== 'undefined') {
     };
 
     clearClipBtn.onclick = () => {
-      if (listening) stopAll(false);
-      else {
-        revokeClip();
-        clipCount = 0;
-        enterState('idle', '');
-        drawWaveform();
+      const hadClip = Boolean(clipUrl);
+      const snapshot = hadClip ? {
+        clipUrl,
+        clipDurationSec,
+        clipCount,
+        clipSamples: clipSamples.slice()
+      } : null;
+
+      flushPendingClear();
+      if (hadClip) {
+        // Detach clip without revoking yet so user can Undo within 4s
+        clipUrl = null;
+        clipDurationSec = 0;
+        clipSamples = [];
+        playProgress = 0;
+        audioEl.removeAttribute('src');
+        try { audioEl.load(); } catch {}
+        pendingClear = snapshot;
+        pendingClearTimer = setTimeout(flushPendingClear, 4500);
       }
-      showToast(t().clipCleared);
+
+      if (listening) stopAll(true);
+      clipCount = 0;
+      enterState('idle', '');
+      drawWaveform();
+
+      if (snapshot) {
+        showToast(t().clipCleared, () => {
+          if (!pendingClear || pendingClear.clipUrl !== snapshot.clipUrl) return;
+          if (pendingClearTimer) { clearTimeout(pendingClearTimer); pendingClearTimer = null; }
+          pendingClear = null;
+          clipUrl = snapshot.clipUrl;
+          clipDurationSec = snapshot.clipDurationSec;
+          clipCount = snapshot.clipCount;
+          clipSamples = snapshot.clipSamples;
+          audioEl.setAttribute('src', clipUrl);
+          audioEl.playbackRate = settings.playbackRate;
+          enterState('idle', '');
+          drawWaveform();
+        });
+      } else {
+        showToast(t().clipCleared);
+      }
     };
 
-    el('help').onclick = () => dialog.showModal();
-    openSettingsBtn.onclick = () => {
+    el('help').onclick = () => {
+      delete dialog.dataset.mode;
+      if (guideEl) guideEl.textContent = t().help;
       dialog.showModal();
-      const sec = el('settingsSection');
-      if (sec) sec.scrollIntoView({ block: 'start', behavior: 'instant' });
+      dialog.scrollTop = 0;
     };
+    openSettingsBtn.onclick = () => {
+      dialog.dataset.mode = 'settings';
+      if (guideEl) guideEl.textContent = t().settingsTitle;
+      dialog.showModal();
+      dialog.scrollTop = 0;
+    };
+    dialog.addEventListener('close', () => {
+      delete dialog.dataset.mode;
+      if (guideEl) guideEl.textContent = t().help;
+    });
 
     // R053 Share button (inside ? Help dialog top)
     async function copyFallback(text) {
@@ -3855,11 +4130,13 @@ if (typeof document !== 'undefined') {
       showToast(ok ? dict.shareCopied : dict.shareFailed);
     };
 
-    // Keyboard shortcuts (Space: start/stop, R: replay)
+    // Keyboard shortcuts (Space: start/stop, R: replay — allow range slider focus)
     document.addEventListener('keydown', ev => {
       if (dialog.open || ev.defaultPrevented || ev.ctrlKey || ev.metaKey || ev.altKey) return;
-      const tag = (ev.target?.tagName || '').toLowerCase();
-      if (tag === 'input' || tag === 'select' || tag === 'textarea' || tag === 'button') return;
+      const target = ev.target;
+      const tag = (target?.tagName || '').toLowerCase();
+      const isRange = tag === 'input' && target?.type === 'range';
+      if ((tag === 'input' && !isRange) || tag === 'select' || tag === 'textarea' || tag === 'button') return;
       if (ev.code === 'Space') {
         ev.preventDefault();
         toggleBtn.click();

@@ -57,9 +57,9 @@ main {
   width: min(100%, 40rem);
   min-width: 0;
   display: grid;
-  grid-template-rows: auto auto 1fr auto;
-  gap: clamp(12px, 2.2vh, 22px);
-  min-height: calc(100dvh - env(safe-area-inset-top, 0px) - var(--top-gap) - max(18px, env(safe-area-inset-bottom)));
+  grid-template-rows: auto auto auto auto;
+  align-content: start;
+  gap: clamp(12px, 2vh, 18px);
 }
 
 /* Header */
@@ -194,11 +194,10 @@ button:not(:disabled):active {
   padding: clamp(14px, 3vw, 22px);
   display: flex;
   flex-direction: column;
-  gap: clamp(12px, 2vh, 18px);
+  gap: clamp(12px, 1.8vh, 16px);
   box-shadow: 0 2px 14px rgba(36, 39, 36, 0.045);
   min-width: 0;
-  align-self: stretch;
-  justify-content: space-between;
+  align-self: start;
 }
 
 .deck-top {
@@ -475,7 +474,16 @@ button:not(:disabled):active {
 .threshold-box {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 4px;
+}
+
+.threshold-scale {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 0.74rem;
+  color: var(--ink-soft);
+  margin-top: -4px;
 }
 
 .threshold-head, .setting-head {
@@ -500,7 +508,7 @@ input[type="range"] {
   -webkit-appearance: none;
   appearance: none;
   width: 100%;
-  height: 36px;
+  height: var(--tap-min);
   background: transparent;
   margin: 0;
   cursor: pointer;
@@ -610,8 +618,8 @@ input[type="range"]::-moz-range-thumb {
 }
 
 .btn-secondary[data-playing="true"] {
-  background: var(--play);
-  color: #ffffff;
+  background: var(--surface-sub);
+  color: var(--play);
   border-color: var(--play);
 }
 
@@ -623,20 +631,25 @@ audio {
   pointer-events: none;
 }
 
-/* Non-shifting floating toast */
+/* Non-shifting floating top-layer toast (R098 + R099 Undo) */
 .toast {
   position: fixed;
-  inset-block-end: max(20px, env(safe-area-inset-bottom));
-  inset-inline-start: 50%;
+  inset: auto auto max(20px, env(safe-area-inset-bottom)) 50%;
   transform: translateX(-50%);
+  margin: 0;
+  border: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
   background: #242724;
   color: #f7f4ee;
-  padding: 9px 16px;
+  padding: 8px 14px;
   border-radius: 999px;
   font-size: 0.88rem;
   font-weight: 500;
   box-shadow: 0 4px 16px rgba(0, 0, 0, 0.22);
   opacity: 0;
+  visibility: hidden;
   pointer-events: none;
   transition: opacity 180ms ease;
   z-index: 50;
@@ -646,7 +659,23 @@ audio {
 
 .toast[data-show="true"] {
   opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
 }
+
+.toast-undo {
+  min-width: 44px;
+  min-height: 34px;
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.16);
+  color: #ffffff;
+  font-size: 0.82rem;
+  font-weight: 650;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+}
+
+.toast-undo[hidden] { display: none; }
 
 /* Help dialog */
 dialog {
@@ -660,6 +689,25 @@ dialog {
   padding: 20px;
   box-shadow: 0 18px 48px rgba(24, 27, 24, 0.24);
 }
+
+dialog[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+dialog[data-mode="settings"] form { order: 0; }
+dialog[data-mode="settings"] #settingsSection {
+  order: 1;
+  border-top: none;
+  padding-top: 0;
+  margin-top: 0;
+}
+dialog[data-mode="settings"] #shareBtn {
+  order: 2;
+  margin-top: 0.9rem;
+  margin-bottom: 0;
+}
+dialog[data-mode="settings"] > :not(form):not(#settingsSection):not(#shareBtn) { order: 3; }
 
 dialog::backdrop {
   background: rgba(30, 35, 32, 0.46);
@@ -880,5 +928,6 @@ pre {
 /* RTL tweaks */
 html[dir="rtl"] .toast {
   inset-inline-start: 50%;
+  inset-inline-end: auto;
   transform: translateX(50%);
 }

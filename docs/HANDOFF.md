@@ -7,7 +7,8 @@
 
 ## 使用者已確認的偏好、專案例外及原因
 - 2026-12-25 一次性授權建立並完整發布 `v001 · Beta` 至 `peterkuo/auto-echo` 與 GitHub Pages，公開目錄走投遞箱 `directory-queue.mjs` / `publish-app.mjs --publish --queue`。
-- `version.js` 維持 `'v001'`，頁首純文字顯示 `v001 · Beta by TaiOne`。
+- 2026-12-26 依 `docs/REVIEW.md` 授權批次修繕並升級至 `v002`（頁首顯示 `v002 · Beta by TaiOne`）：消除錄音中 60fps SVG DOM 重建、反轉靈敏度滑桿為直覺方向（右滑＝更靈敏）並修復 `range` 聚焦時 `Space`/`R` 快捷鍵、播回時自動裁切尾端等待空白並同步裁切波形與句長、消弭播音中雙 Stop 衝突（右鍵改低調線框「略過」）、收緊 `.deck` 垂直呼吸感與獨立「設定」標題順序，以及補齊 R098 Top Layer Toast、R099 重設／清除 Undo 與 R100 44px 滑桿熱區。
+- `version.js` 為 `'v002'`，頁首純文字顯示 `v002 · Beta by TaiOne`。
 - 純記憶體單一錄音（Object URL），播音期間強制關閉 VAD＋預設 `400ms` 冷卻期防回授死循環，相容 iOS Safari `audio/mp4` 與桌面 `webm`。
 
 ## 檔案分工、資料保存、版本與快取機制
@@ -50,9 +51,9 @@ node ../webapp-kit/tools/stability-smoke.mjs auto-echo
 - Google Search Console：尚未個別驗證。
 
 ## 已測項目與結果、實機待測項目
-- `node --test tools/verify.mjs`：**19/19 通過**（含 18 語系、離線白名單、SW 雙軌更新、GoatCounter 隱私隔離、歷史封存防護、控制項零孤兒、VAD 護欄與 MIME 協商測試）。
-- `node ../webapp-kit/tools/stability-lint.mjs auto-echo`：**PASS（0 error, 0 warn）**。
-- `node ../webapp-kit/tools/stability-smoke.mjs auto-echo`：**PASS（5/5 gates）**。
+- `node --test tools/verify.mjs`（v002）：**19/19 通過**（含 18 語系、離線白名單、SW 雙軌更新、GoatCounter 隱私隔離、歷史封存防護、控制項零孤兒、VAD 護欄、MIME 協商、靈敏度滑桿反轉、尾端靜音裁切與錄音迴圈防 SVG 重建回歸測試）。
+- `node ../webapp-kit/tools/stability-lint.mjs auto-echo`（v002）：**PASS（0 error, 0 warn）**。
+- `node ../webapp-kit/tools/stability-smoke.mjs auto-echo`（v002）：**PASS（5/5 gates）**。
 - 無頭瀏覽器補充驗收（桌面 `1280×800`、手機 `390×844`、`de` 最長字、`ar` RTL、`?` 設定保存／重設與無麥克風容錯、`file://` 離線單檔）：**8/8 通過（`console.error = 0`、`pageerror = 0`、無水平溢位）**；並已目視檢查桌面與手機繁中截圖。
 - **實機待測**：iPhone Safari 外放與耳機回授測試、`audio/mp4` 連續跟讀、靜音鍵／鎖屏／切換 App 恢復、主畫面安裝與手動更新。
 

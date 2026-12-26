@@ -103,10 +103,14 @@
 
       <div class="threshold-box">
         <div class="threshold-head">
-          <label for="threshold" data-text="thresholdLabel">Trigger threshold</label>
+          <label for="threshold" data-text="thresholdLabel">Mic sensitivity</label>
           <output id="thresholdVal" for="threshold" dir="ltr">−36 dB</output>
         </div>
-        <input id="threshold" type="range" min="-54" max="-16" step="1" value="-36">
+        <input id="threshold" type="range" min="16" max="54" step="1" value="36">
+        <div class="threshold-scale" aria-hidden="true">
+          <span data-text="sensLow">Noisy</span>
+          <span data-text="sensHigh">Sensitive</span>
+        </div>
       </div>
 
       <button id="openSettings" class="params-strip" type="button">
@@ -136,7 +140,10 @@
     <audio id="echoPlayer" playsinline preload="auto"></audio>
   </main>
 
-  <div id="toast" class="toast" role="status" aria-live="polite" aria-atomic="true"></div>
+  <div id="toast" class="toast" popover="manual" role="status" aria-live="polite" aria-atomic="true">
+    <span id="toastText"></span>
+    <button id="toastUndo" class="toast-undo" type="button" data-text="undoBtn" hidden>Undo</button>
+  </div>
 
   <dialog id="helpDialog" aria-labelledby="guide">
     <form method="dialog">

@@ -80,6 +80,21 @@ function dbToNorm(db) {
   return Math.max(0, Math.min(1, (db - DB_MIN) / (DB_MAX - DB_MIN)));
 }
 
+function thresholdToSlider(db) {
+  return -Math.round(clampNum(db, -54, -16, DEFAULT_SETTINGS.thresholdDb));
+}
+
+function sliderToThreshold(val) {
+  return -Math.round(clampNum(val, 16, 54, -DEFAULT_SETTINGS.thresholdDb));
+}
+
+function computeEffectiveDuration(rawSec, silenceSec, endedBySilence = true) {
+  const safeRaw = Math.max(0.1, Number.isFinite(rawSec) ? rawSec : 0.1);
+  if (!endedBySilence) return safeRaw;
+  const safeSilence = clampNum(silenceSec, 0.5, 2.5, DEFAULT_SETTINGS.silenceSec);
+  return Math.min(safeRaw, Math.max(0.35, safeRaw - safeSilence + 0.15));
+}
+
 if (typeof module !== 'undefined' && typeof document === 'undefined') {
   module.exports = {
     DEFAULT_SETTINGS,
@@ -88,7 +103,10 @@ if (typeof module !== 'undefined' && typeof document === 'undefined') {
     shortMimeLabel,
     vadAllowedForState,
     rmsToDb,
-    dbToNorm
+    dbToNorm,
+    thresholdToSlider,
+    sliderToThreshold,
+    computeEffectiveDuration
   };
 }
 
@@ -141,6 +159,9 @@ if (typeof document !== 'undefined') {
     const replayIcon = el('replayIcon');
     const replayText = el('replayText');
     const toastEl = el('toast');
+    const toastTextEl = el('toastText');
+    const toastUndoBtn = el('toastUndo');
+    const guideEl = el('guide');
 
     const shareBtn = el('shareBtn');
     const silenceInput = el('silenceSec');
@@ -283,6 +304,10 @@ if (typeof document !== 'undefined') {
         fb.setAttribute('href', 'https://peterkuo.github.io/webApps/feedback/?' + params.toString());
       }
 
+      if (dialog.open && dialog.dataset.mode === 'settings' && guideEl) {
+        guideEl.textContent = dict.settingsTitle;
+      }
+
       syncSettingsLabels();
       updateUI();
       drawWaveform();
@@ -308,19 +333,47 @@ if (typeof document !== 'undefined') {
       if (!choice) translate();
     });
 
-    // Toast feedback (fixed overlay, never shifts layout)
+    // Toast feedback (R098 Top Layer popover + R099 Undo support)
     let toastTimer = null;
-    function showToast(msg) {
+    let toastUndoAction = null;
+
+    function hideToast() {
+      if (toastTimer) { clearTimeout(toastTimer); toastTimer = null; }
+      toastUndoAction = null;
+      if (toastUndoBtn) toastUndoBtn.hidden = true;
       if (!toastEl) return;
-      toastEl.textContent = msg;
-      toastEl.dataset.show = 'true';
-      if (toastTimer) clearTimeout(toastTimer);
-      toastTimer = setTimeout(() => {
-        toastEl.dataset.show = 'false';
-      }, 1800);
+      toastEl.dataset.show = 'false';
+      if (typeof toastEl.hidePopover === 'function') {
+        try { toastEl.hidePopover(); } catch {}
+      }
     }
 
-    // SVG icon swap helper (no innerHTML)
+    if (toastUndoBtn) {
+      toastUndoBtn.onclick = () => {
+        const fn = toastUndoAction;
+        hideToast();
+        if (typeof fn === 'function') fn();
+      };
+    }
+
+    function showToast(msg, onUndo = null) {
+      if (!toastEl) return;
+      if (toastTextEl) toastTextEl.textContent = msg;
+      else toastEl.textContent = msg;
+      toastUndoAction = typeof onUndo === 'function' ? onUndo : null;
+      if (toastUndoBtn) {
+        toastUndoBtn.hidden = !toastUndoAction;
+        toastUndoBtn.textContent = t().undoBtn;
+      }
+      if (typeof toastEl.showPopover === 'function') {
+        try { toastEl.showPopover(); } catch {}
+      }
+      toastEl.dataset.show = 'true';
+      if (toastTimer) clearTimeout(toastTimer);
+      toastTimer = setTimeout(hideToast, toastUndoAction ? 4000 : 1800);
+    }
+
+    // SVG icon swap helper (no innerHTML, cached to avoid 60fps DOM rebuilds)
     function setSvgIcon(svg, shapes) {
       while (svg.firstChild) svg.removeChild(svg.firstChild);
       for (const [tag, attrs] of shapes) {
@@ -342,6 +395,21 @@ if (typeof document !== 'undefined') {
     const PLAY_SHAPES = [
       ['polygon', { points: '8,5 19,12 8,19', fill: 'currentColor', stroke: 'none' }]
     ];
+    const SKIP_SHAPES = [
+      ['polygon', { points: '5,5 15,12 5,19', fill: 'currentColor', stroke: 'none' }],
+      ['line', { x1: '18', y1: '5', x2: '18', y2: '19', 'stroke-width': '2.4' }]
+    ];
+
+    let lastToggleIconKey = 'mic';
+    let lastReplayIconKey = 'play';
+    let lastStatusLabelText = '';
+
+    function setStatusLabelText(text) {
+      if (text !== lastStatusLabelText) {
+        lastStatusLabelText = text;
+        statusLabel.textContent = text;
+      }
+    }
 
     // =====================================================================
     // Audio + VAD State Machine
@@ -363,6 +431,20 @@ if (typeof document !== 'undefined') {
     let chunks = [];
     let activeMime = '';
     let discardNextStop = false;
+    let endedBySilence = true;
+
+    let pendingClear = null;
+    let pendingClearTimer = null;
+
+    function flushPendingClear() {
+      if (pendingClearTimer) { clearTimeout(pendingClearTimer); pendingClearTimer = null; }
+      if (pendingClear) {
+        if (pendingClear.clipUrl) {
+          try { URL.revokeObjectURL(pendingClear.clipUrl); } catch {}
+        }
+        pendingClear = null;
+      }
+    }
 
     let speechAboveSince = 0;       // Timestamp when RMS crossed threshold (attack)
     let recordStartAt = 0;          // Timestamp when recording started
@@ -397,6 +479,7 @@ if (typeof document !== 'undefined') {
     }
 
     function revokeClip() {
+      flushPendingClear();
       if (clipUrl) {
         try { URL.revokeObjectURL(clipUrl); } catch {}
         clipUrl = null;
@@ -496,19 +579,19 @@ if (typeof document !== 'undefined') {
 
       // Main status text
       if (isRec && holdRemainSec > 0) {
-        statusLabel.textContent = dict.stateHolding.replace('{s}', holdRemainSec.toFixed(1));
+        setStatusLabelText(dict.stateHolding.replace('{s}', holdRemainSec.toFixed(1)));
       } else if (isRec) {
-        statusLabel.textContent = dict.stateRecording;
+        setStatusLabelText(dict.stateRecording);
       } else if (isEcho) {
-        statusLabel.textContent = dict.statePlaying;
+        setStatusLabelText(dict.statePlaying);
       } else if (isCool) {
-        statusLabel.textContent = dict.stateCooldown;
+        setStatusLabelText(dict.stateCooldown);
       } else if (isArmed) {
-        statusLabel.textContent = dict.stateArmed;
+        setStatusLabelText(dict.stateArmed);
       } else if (isErr) {
-        statusLabel.textContent = dict.stateError;
+        setStatusLabelText(dict.stateError);
       } else {
-        statusLabel.textContent = dict.stateIdle;
+        setStatusLabelText(dict.stateIdle);
       }
 
       // Hint text
@@ -538,26 +621,24 @@ if (typeof document !== 'undefined') {
         progressFill.style.width = '0%';
       }
 
-      // Primary button
+      // Primary button (cached icon swap to prevent unnecessary SVG DOM rebuilds)
       toggleBtn.dataset.state = listening ? state : 'idle';
-      if (listening) {
-        setSvgIcon(toggleIcon, STOP_SHAPES);
-        toggleText.textContent = dict.stopBtn;
-      } else {
-        setSvgIcon(toggleIcon, MIC_SHAPES);
-        toggleText.textContent = dict.startBtn;
+      const nextToggleIcon = listening ? 'stop' : 'mic';
+      if (nextToggleIcon !== lastToggleIconKey) {
+        lastToggleIconKey = nextToggleIcon;
+        setSvgIcon(toggleIcon, listening ? STOP_SHAPES : MIC_SHAPES);
       }
+      toggleText.textContent = listening ? dict.stopBtn : dict.startBtn;
 
-      // Replay button
+      // Replay / Skip button (single primary accent focus: secondary stays outline during echo)
       replayBtn.disabled = !clipUrl;
       replayBtn.dataset.playing = isEcho ? 'true' : 'false';
-      if (isEcho) {
-        setSvgIcon(replayIcon, STOP_SHAPES);
-        replayText.textContent = dict.stopReplayBtn;
-      } else {
-        setSvgIcon(replayIcon, PLAY_SHAPES);
-        replayText.textContent = dict.replayBtn;
+      const nextReplayIcon = isEcho ? (listening ? 'skip' : 'stop') : 'play';
+      if (nextReplayIcon !== lastReplayIconKey) {
+        lastReplayIconKey = nextReplayIcon;
+        setSvgIcon(replayIcon, nextReplayIcon === 'skip' ? SKIP_SHAPES : nextReplayIcon === 'stop' ? STOP_SHAPES : PLAY_SHAPES);
       }
+      replayText.textContent = isEcho ? (listening ? dict.skipBtn : dict.stopReplayBtn) : dict.replayBtn;
 
       clearClipBtn.disabled = !clipUrl && !listening;
     }
@@ -573,7 +654,7 @@ if (typeof document !== 'undefined') {
     }
 
     function syncSettingsUI() {
-      thresholdInput.value = String(settings.thresholdDb);
+      thresholdInput.value = String(thresholdToSlider(settings.thresholdDb));
       silenceInput.value = String(settings.silenceSec);
       speedSelect.value = String(settings.playbackRate);
       cooldownInput.value = String(settings.cooldownMs);
@@ -584,7 +665,7 @@ if (typeof document !== 'undefined') {
     }
 
     thresholdInput.oninput = () => {
-      settings = sanitizeSettings({ ...settings, thresholdDb: Number(thresholdInput.value) });
+      settings = sanitizeSettings({ ...settings, thresholdDb: sliderToThreshold(Number(thresholdInput.value)) });
       syncSettingsLabels();
       saveSettings();
       drawWaveform();
@@ -622,10 +703,16 @@ if (typeof document !== 'undefined') {
       }
     };
     resetSettingsBtn.onclick = () => {
+      const previous = { ...settings };
       settings = { ...DEFAULT_SETTINGS };
       saveSettings();
       syncSettingsUI();
-      showToast(t().settingsReset);
+      showToast(t().settingsReset, () => {
+        settings = previous;
+        audioEl.playbackRate = settings.playbackRate;
+        saveSettings();
+        syncSettingsUI();
+      });
     };
 
     // Start microphone listening session
@@ -767,9 +854,11 @@ if (typeof document !== 'undefined') {
       };
       recorder.onstop = () => {
         const wasDiscarded = discardNextStop;
+        const stoppedBySilence = endedBySilence;
         const capturedChunks = chunks.slice();
         const capturedSamples = recordingSamples.slice();
-        const measuredSec = Math.max(0.1, (performance.now() - recordStartAt) / 1000);
+        const rawSec = Math.max(0.1, (performance.now() - recordStartAt) / 1000);
+        const effectiveSec = computeEffectiveDuration(rawSec, settings.silenceSec, stoppedBySilence);
         const recMime = recorder.mimeType || activeMime || capturedChunks[0]?.type || 'audio/mp4';
 
         chunks = [];
@@ -777,7 +866,7 @@ if (typeof document !== 'undefined') {
         if (mediaRecorder === recorder) mediaRecorder = null;
 
         if (wasDiscarded || !listening) return;
-        if (!capturedChunks.length || measuredSec * 1000 < MIN_SPEECH_MS) {
+        if (!capturedChunks.length || effectiveSec * 1000 < MIN_SPEECH_MS || loudAccumMs < 160) {
           enterState('armed', 'hintErrShort');
           return;
         }
@@ -792,9 +881,11 @@ if (typeof document !== 'undefined') {
         revokeClip();
         activeMime = recMime;
         clipUrl = URL.createObjectURL(blob);
-        clipDurationSec = measuredSec;
+        clipDurationSec = effectiveSec;
         clipCount += 1;
-        clipSamples = downsampleBars(capturedSamples, 140);
+        const trimRatio = Math.max(0.1, Math.min(1, effectiveSec / rawSec));
+        const trimmedSamples = capturedSamples.slice(0, Math.max(1, Math.round(capturedSamples.length * trimRatio)));
+        clipSamples = downsampleBars(trimmedSamples, 140);
         audioEl.setAttribute('src', clipUrl);
         audioEl.playbackRate = settings.playbackRate;
         playCurrentClip(true);
@@ -809,12 +900,13 @@ if (typeof document !== 'undefined') {
       enterState('recording', '');
     }
 
-    function finishRecording(discard = false) {
+    function finishRecording(discard = false, bySilence = true) {
       if (!mediaRecorder || mediaRecorder.state === 'inactive') {
         if (listening && state === 'recording') enterState('armed', '');
         return;
       }
       discardNextStop = discard;
+      endedBySilence = bySilence;
       try {
         mediaRecorder.stop();
       } catch {
@@ -943,11 +1035,16 @@ if (typeof document !== 'undefined') {
     function tick(now, dt) {
       // HARD GUARD: VAD detection is strictly forbidden during PLAYING or COOLDOWN
       if (state === 'playing') {
-        const dur = Number.isFinite(audioEl.duration) && audioEl.duration > 0
+        const rawDur = Number.isFinite(audioEl.duration) && audioEl.duration > 0
           ? audioEl.duration
           : (clipDurationSec || 1);
+        const dur = clipDurationSec > 0 ? Math.min(rawDur, clipDurationSec) : rawDur;
+        if (dur > 0 && audioEl.currentTime >= dur - 0.02) {
+          onPlaybackComplete(listening);
+          return;
+        }
         playProgress = Math.max(0, Math.min(1, audioEl.currentTime / dur));
-        timerEl.textContent = formatSec(audioEl.currentTime);
+        timerEl.textContent = formatSec(Math.min(audioEl.currentTime, dur));
         dbReadout.textContent = 'MUTED';
         progressFill.style.width = (playProgress * 100).toFixed(1) + '%';
         drawWaveform();
@@ -999,26 +1096,31 @@ if (typeof document !== 'undefined') {
         if (currentDb >= releaseDb) {
           lastLoudAt = now;
           loudAccumMs += dt;
-          holdRemainSec = 0;
+          if (holdRemainSec !== 0) {
+            holdRemainSec = 0;
+            setStatusLabelText(t().stateRecording);
+          }
           progressFill.style.width = Math.min(100, (elapsedSec / settings.maxClipSec) * 100).toFixed(1) + '%';
-          if (customHintKey) customHintKey = '';
-          updateUI();
+          if (customHintKey) {
+            customHintKey = '';
+            statusHint.textContent = t().hintRecording;
+          }
         } else {
           const silentMs = now - lastLoudAt;
           const totalHoldMs = settings.silenceSec * 1000;
           holdRemainSec = Math.max(0, (totalHoldMs - silentMs) / 1000);
           progressFill.style.width = Math.max(0, Math.min(100, (1 - silentMs / totalHoldMs) * 100)).toFixed(1) + '%';
-          updateUI();
+          setStatusLabelText(t().stateHolding.replace('{s}', holdRemainSec.toFixed(1)));
           if (silentMs >= totalHoldMs) {
             const discard = loudAccumMs < 160;
-            finishRecording(discard);
+            finishRecording(discard, true);
             if (discard && listening) enterState('armed', 'hintErrShort');
             return;
           }
         }
 
         if (elapsedSec >= settings.maxClipSec) {
-          finishRecording(false);
+          finishRecording(false, false);
           return;
         }
       }
@@ -1180,22 +1282,67 @@ if (typeof document !== 'undefined') {
     };
 
     clearClipBtn.onclick = () => {
-      if (listening) stopAll(false);
-      else {
-        revokeClip();
-        clipCount = 0;
-        enterState('idle', '');
-        drawWaveform();
+      const hadClip = Boolean(clipUrl);
+      const snapshot = hadClip ? {
+        clipUrl,
+        clipDurationSec,
+        clipCount,
+        clipSamples: clipSamples.slice()
+      } : null;
+
+      flushPendingClear();
+      if (hadClip) {
+        // Detach clip without revoking yet so user can Undo within 4s
+        clipUrl = null;
+        clipDurationSec = 0;
+        clipSamples = [];
+        playProgress = 0;
+        audioEl.removeAttribute('src');
+        try { audioEl.load(); } catch {}
+        pendingClear = snapshot;
+        pendingClearTimer = setTimeout(flushPendingClear, 4500);
       }
-      showToast(t().clipCleared);
+
+      if (listening) stopAll(true);
+      clipCount = 0;
+      enterState('idle', '');
+      drawWaveform();
+
+      if (snapshot) {
+        showToast(t().clipCleared, () => {
+          if (!pendingClear || pendingClear.clipUrl !== snapshot.clipUrl) return;
+          if (pendingClearTimer) { clearTimeout(pendingClearTimer); pendingClearTimer = null; }
+          pendingClear = null;
+          clipUrl = snapshot.clipUrl;
+          clipDurationSec = snapshot.clipDurationSec;
+          clipCount = snapshot.clipCount;
+          clipSamples = snapshot.clipSamples;
+          audioEl.setAttribute('src', clipUrl);
+          audioEl.playbackRate = settings.playbackRate;
+          enterState('idle', '');
+          drawWaveform();
+        });
+      } else {
+        showToast(t().clipCleared);
+      }
     };
 
-    el('help').onclick = () => dialog.showModal();
-    openSettingsBtn.onclick = () => {
+    el('help').onclick = () => {
+      delete dialog.dataset.mode;
+      if (guideEl) guideEl.textContent = t().help;
       dialog.showModal();
-      const sec = el('settingsSection');
-      if (sec) sec.scrollIntoView({ block: 'start', behavior: 'instant' });
+      dialog.scrollTop = 0;
     };
+    openSettingsBtn.onclick = () => {
+      dialog.dataset.mode = 'settings';
+      if (guideEl) guideEl.textContent = t().settingsTitle;
+      dialog.showModal();
+      dialog.scrollTop = 0;
+    };
+    dialog.addEventListener('close', () => {
+      delete dialog.dataset.mode;
+      if (guideEl) guideEl.textContent = t().help;
+    });
 
     // R053 Share button (inside ? Help dialog top)
     async function copyFallback(text) {
@@ -1238,11 +1385,13 @@ if (typeof document !== 'undefined') {
       showToast(ok ? dict.shareCopied : dict.shareFailed);
     };
 
-    // Keyboard shortcuts (Space: start/stop, R: replay)
+    // Keyboard shortcuts (Space: start/stop, R: replay — allow range slider focus)
     document.addEventListener('keydown', ev => {
       if (dialog.open || ev.defaultPrevented || ev.ctrlKey || ev.metaKey || ev.altKey) return;
-      const tag = (ev.target?.tagName || '').toLowerCase();
-      if (tag === 'input' || tag === 'select' || tag === 'textarea' || tag === 'button') return;
+      const target = ev.target;
+      const tag = (target?.tagName || '').toLowerCase();
+      const isRange = tag === 'input' && target?.type === 'range';
+      if ((tag === 'input' && !isRange) || tag === 'select' || tag === 'textarea' || tag === 'button') return;
       if (ev.code === 'Space') {
         ev.preventDefault();
         toggleBtn.click();

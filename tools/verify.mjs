@@ -10,7 +10,7 @@ import { validateDirectoryNames } from './directory-names.mjs';
 
 const require = createRequire(import.meta.url);
 const { messages, detectLanguage } = require('../locales.js');
-const { sanitizeSettings, pickMimeType, vadAllowedForState, rmsToDb, dbToNorm, DEFAULT_SETTINGS } = require('../app.js');
+const { sanitizeSettings, pickMimeType, vadAllowedForState, rmsToDb, dbToNorm, thresholdToSlider, sliderToThreshold, computeEffectiveDuration, DEFAULT_SETTINGS } = require('../app.js');
 const read = file => readFileSync(file, 'utf8').replaceAll('\r\n', '\n');
 
 test('manual update instructions require a visible update control', () => {
@@ -378,4 +378,21 @@ test('VAD guard, MIME negotiation, and settings sanitization invariants', () => 
   assert.equal(rmsToDb(0), -60);
   assert.ok(rmsToDb(1) === 0 && rmsToDb(0.1) > rmsToDb(0.01));
   assert.ok(dbToNorm(-60) === 0 && dbToNorm(0) === 1 && dbToNorm(-30) === 0.5);
+
+  // Sensitivity slider maps right = more sensitive (lower dB threshold)
+  assert.equal(thresholdToSlider(-36), 36);
+  assert.equal(sliderToThreshold(36), -36);
+  assert.ok(sliderToThreshold(54) < sliderToThreshold(16));
+  assert.equal(sliderToThreshold(54), -54);
+  assert.equal(sliderToThreshold(16), -16);
+
+  // Trailing silence trim cuts hold padding while keeping 150ms natural tail
+  assert.ok(Math.abs(computeEffectiveDuration(3.0, 1.0, true) - 2.15) < 1e-6);
+  assert.equal(computeEffectiveDuration(1.0, 1.0, true), 0.35);
+  assert.equal(computeEffectiveDuration(25.0, 1.0, false), 25.0);
+
+  // Regression guard: recording loop must not call updateUI() every animation frame
+  const appSrc = read('app.js');
+  const recBlock = appSrc.split("else if (state === 'recording') {")[1]?.split('drawWaveform();')[0] || '';
+  assert.doesNotMatch(recBlock, /\bupdateUI\s*\(/);
 });

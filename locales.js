@@ -18,7 +18,7 @@ const messages = {
     "shareCopied": "Link copied",
     "shareFailed": "Could not copy link",
     "clipCleared": "Clip cleared from memory",
-    "thresholdLabel": "Trigger threshold",
+    "thresholdLabel": "Mic sensitivity",
     "tuneLabel": "Settings",
     "settingsTitle": "Deck settings",
     "silenceLabel": "Pause before echo",
@@ -81,7 +81,11 @@ const messages = {
     "checking": "Checking…",
     "latest": "Already up to date.",
     "updated": "Update saved. It will apply next time you open the app.",
-    "updateFailed": "Update failed. Try again when online."
+    "updateFailed": "Update failed. Try again when online.",
+    "skipBtn": "Skip",
+    "sensLow": "Noisy",
+    "sensHigh": "Sensitive",
+    "undoBtn": "Undo"
   },
   "zh-TW": {
     "name": "繁體中文",
@@ -163,7 +167,11 @@ const messages = {
     "checking": "檢查中…",
     "latest": "已是最新版。",
     "updated": "新版已下載，下次開啟時生效。",
-    "updateFailed": "更新失敗，請確認連線後再試。"
+    "updateFailed": "更新失敗，請確認連線後再試。",
+    "skipBtn": "略過",
+    "sensLow": "抗噪",
+    "sensHigh": "靈敏",
+    "undoBtn": "復原"
   },
   "zh-CN": {
     "name": "简体中文",
@@ -245,7 +253,11 @@ const messages = {
     "checking": "检查中…",
     "latest": "已是最新版。",
     "updated": "新版已下载，下次打开时生效。",
-    "updateFailed": "更新失败，请检查网络后重试。"
+    "updateFailed": "更新失败，请检查网络后重试。",
+    "skipBtn": "跳过",
+    "sensLow": "抗噪",
+    "sensHigh": "灵敏",
+    "undoBtn": "撤销"
   },
   "ja": {
     "name": "日本語",
@@ -327,7 +339,11 @@ const messages = {
     "checking": "確認中…",
     "latest": "最新のバージョンです。",
     "updated": "次回起動時に新しいバージョンが適用されます。",
-    "updateFailed": "更新できませんでした。接続を確認して再試行してください。"
+    "updateFailed": "更新できませんでした。接続を確認して再試行してください。",
+    "skipBtn": "スキップ",
+    "sensLow": "雑音対策",
+    "sensHigh": "高感度",
+    "undoBtn": "元に戻す"
   },
   "ko": {
     "name": "한국어",
@@ -409,7 +425,11 @@ const messages = {
     "checking": "확인 중…",
     "latest": "최신 버전입니다.",
     "updated": "새 버전은 다음에 열 때 적용됩니다.",
-    "updateFailed": "업데이트에 실패했습니다. 연결을 확인하고 다시 시도하세요."
+    "updateFailed": "업데이트에 실패했습니다. 연결을 확인하고 다시 시도하세요.",
+    "skipBtn": "건너뛰기",
+    "sensLow": "소음 억제",
+    "sensHigh": "민감",
+    "undoBtn": "실행 취소"
   },
   "es": {
     "name": "Español",
@@ -491,7 +511,11 @@ const messages = {
     "checking": "Buscando…",
     "latest": "Ya tienes la última versión.",
     "updated": "La actualización se aplicará la próxima vez que abras la aplicación.",
-    "updateFailed": "No se pudo actualizar. Comprueba la conexión y vuelve a intentarlo."
+    "updateFailed": "No se pudo actualizar. Comprueba la conexión y vuelve a intentarlo.",
+    "skipBtn": "Omitir",
+    "sensLow": "Ruidoso",
+    "sensHigh": "Sensible",
+    "undoBtn": "Deshacer"
   },
   "pt": {
     "name": "Português",
@@ -573,7 +597,11 @@ const messages = {
     "checking": "Verificando…",
     "latest": "Você já tem a versão mais recente.",
     "updated": "A nova versão será aplicada na próxima vez que abrir o app.",
-    "updateFailed": "Falha ao atualizar. Confira a conexão e tente novamente."
+    "updateFailed": "Falha ao atualizar. Confira a conexão e tente novamente.",
+    "skipBtn": "Pular",
+    "sensLow": "Ruidoso",
+    "sensHigh": "Sensível",
+    "undoBtn": "Desfazer"
   },
   "fr": {
     "name": "Français",
@@ -655,7 +683,11 @@ const messages = {
     "checking": "Vérification…",
     "latest": "La version est à jour.",
     "updated": "La mise à jour s’appliquera à la prochaine ouverture.",
-    "updateFailed": "Échec de la mise à jour. Vérifiez la connexion et réessayez."
+    "updateFailed": "Échec de la mise à jour. Vérifiez la connexion et réessayez.",
+    "skipBtn": "Passer",
+    "sensLow": "Bruyant",
+    "sensHigh": "Sensible",
+    "undoBtn": "Annuler"
   },
   "de": {
     "name": "Deutsch",
@@ -737,7 +769,11 @@ const messages = {
     "checking": "Suche läuft…",
     "latest": "Die Version ist aktuell.",
     "updated": "Das Update wird beim nächsten Öffnen wirksam.",
-    "updateFailed": "Update fehlgeschlagen. Prüfe die Verbindung und versuche es erneut."
+    "updateFailed": "Update fehlgeschlagen. Prüfe die Verbindung und versuche es erneut.",
+    "skipBtn": "Überspringen",
+    "sensLow": "Laut",
+    "sensHigh": "Empfindlich",
+    "undoBtn": "Rückgängig"
   },
   "it": {
     "name": "Italiano",
@@ -819,7 +855,11 @@ const messages = {
     "checking": "Verifica in corso…",
     "latest": "Hai già la versione più recente.",
     "updated": "L’aggiornamento sarà applicato alla prossima apertura.",
-    "updateFailed": "Aggiornamento non riuscito. Verifica la connessione e riprova."
+    "updateFailed": "Aggiornamento non riuscito. Verifica la connessione e riprova.",
+    "skipBtn": "Salta",
+    "sensLow": "Rumoroso",
+    "sensHigh": "Sensibile",
+    "undoBtn": "Annulla"
   },
   "ru": {
     "name": "Русский",
@@ -901,7 +941,11 @@ const messages = {
     "checking": "Проверка…",
     "latest": "У вас последняя версия.",
     "updated": "Новая версия будет доступна при следующем запуске.",
-    "updateFailed": "Не удалось обновить. Проверьте подключение и повторите попытку."
+    "updateFailed": "Не удалось обновить. Проверьте подключение и повторите попытку.",
+    "skipBtn": "Пропустить",
+    "sensLow": "Шумно",
+    "sensHigh": "Чувств.",
+    "undoBtn": "Отменить"
   },
   "tr": {
     "name": "Türkçe",
@@ -983,7 +1027,11 @@ const messages = {
     "checking": "Kontrol ediliyor…",
     "latest": "Sürüm güncel.",
     "updated": "Güncelleme bir sonraki açılışta uygulanacak.",
-    "updateFailed": "Güncelleme başarısız. Bağlantıyı kontrol edip tekrar deneyin."
+    "updateFailed": "Güncelleme başarısız. Bağlantıyı kontrol edip tekrar deneyin.",
+    "skipBtn": "Atla",
+    "sensLow": "Gürültülü",
+    "sensHigh": "Hassas",
+    "undoBtn": "Geri al"
   },
   "ar": {
     "name": "العربية",
@@ -1065,7 +1113,11 @@ const messages = {
     "checking": "جارٍ التحقّق…",
     "latest": "لديك أحدث إصدار.",
     "updated": "سيُطبَّق التحديث عند فتح التطبيق في المرة القادمة.",
-    "updateFailed": "تعذّر التحديث. تحقّق من الاتصال وحاول مجددًا."
+    "updateFailed": "تعذّر التحديث. تحقّق من الاتصال وحاول مجددًا.",
+    "skipBtn": "تخطّي",
+    "sensLow": "صاخب",
+    "sensHigh": "حسّاس",
+    "undoBtn": "تراجع"
   },
   "hi": {
     "name": "हिन्दी",
@@ -1147,7 +1199,11 @@ const messages = {
     "checking": "जाँच जारी है…",
     "latest": "आपके पास नवीनतम संस्करण है।",
     "updated": "अगली बार ऐप खोलने पर नया संस्करण लागू होगा।",
-    "updateFailed": "अपडेट नहीं हुआ। कनेक्शन जाँचकर फिर प्रयास करें।"
+    "updateFailed": "अपडेट नहीं हुआ। कनेक्शन जाँचकर फिर प्रयास करें।",
+    "skipBtn": "छोड़ें",
+    "sensLow": "शोर",
+    "sensHigh": "संवेदनशील",
+    "undoBtn": "पूर्ववत"
   },
   "bn": {
     "name": "বাংলা",
@@ -1229,7 +1285,11 @@ const messages = {
     "checking": "যাচাই চলছে…",
     "latest": "আপনার কাছে সর্বশেষ সংস্করণ আছে।",
     "updated": "পরের বার অ্যাপ খুললে নতুন সংস্করণ চালু হবে।",
-    "updateFailed": "আপডেট হয়নি। সংযোগ দেখে আবার চেষ্টা করুন।"
+    "updateFailed": "আপডেট হয়নি। সংযোগ দেখে আবার চেষ্টা করুন।",
+    "skipBtn": "এড়িয়ে যান",
+    "sensLow": "কোলাহল",
+    "sensHigh": "সংবেদনশীল",
+    "undoBtn": "পূর্বাবস্থা"
   },
   "id": {
     "name": "Bahasa Indonesia",
@@ -1311,7 +1371,11 @@ const messages = {
     "checking": "Memeriksa…",
     "latest": "Versi sudah terbaru.",
     "updated": "Pembaruan akan diterapkan saat aplikasi dibuka kembali.",
-    "updateFailed": "Pembaruan gagal. Periksa koneksi dan coba lagi."
+    "updateFailed": "Pembaruan gagal. Periksa koneksi dan coba lagi.",
+    "skipBtn": "Lewati",
+    "sensLow": "Bising",
+    "sensHigh": "Peka",
+    "undoBtn": "Urungkan"
   },
   "vi": {
     "name": "Tiếng Việt",
@@ -1393,7 +1457,11 @@ const messages = {
     "checking": "Đang kiểm tra…",
     "latest": "Bạn đang dùng phiên bản mới nhất.",
     "updated": "Bản cập nhật sẽ có hiệu lực khi mở ứng dụng lần tới.",
-    "updateFailed": "Không thể cập nhật. Hãy kiểm tra kết nối và thử lại."
+    "updateFailed": "Không thể cập nhật. Hãy kiểm tra kết nối và thử lại.",
+    "skipBtn": "Bỏ qua",
+    "sensLow": "Ồn ào",
+    "sensHigh": "Nhạy",
+    "undoBtn": "Hoàn tác"
   },
   "th": {
     "name": "ไทย",
@@ -1475,7 +1543,11 @@ const messages = {
     "checking": "กำลังตรวจสอบ…",
     "latest": "คุณใช้เวอร์ชันล่าสุดแล้ว",
     "updated": "เวอร์ชันใหม่จะมีผลเมื่อเปิดแอปครั้งถัดไป",
-    "updateFailed": "อัปเดตไม่สำเร็จ โปรดตรวจสอบการเชื่อมต่อแล้วลองอีกครั้ง"
+    "updateFailed": "อัปเดตไม่สำเร็จ โปรดตรวจสอบการเชื่อมต่อแล้วลองอีกครั้ง",
+    "skipBtn": "ข้าม",
+    "sensLow": "เสียงดัง",
+    "sensHigh": "ไวมาก",
+    "undoBtn": "เลิกทำ"
   }
 };
 
